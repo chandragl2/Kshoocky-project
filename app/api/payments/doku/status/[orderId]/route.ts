@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getDokuCheckoutStatus } from "@/lib/doku/check-status";
 import { validateDokuPaymentUrl } from "@/lib/doku/checkout";
-import { getDokuCheckoutUrlHost } from "@/lib/doku/config";
+import { getDokuCheckoutUrlHost, getDokuConfig } from "@/lib/doku/config";
 import {
   logDokuPaymentStatusDiagnostic,
   type DokuPaymentStatusDiagnosticCategory,
@@ -127,7 +128,94 @@ export async function GET(
       );
     }
 
-    const payment = statuses[0];
+    let payment = statuses[0];
+
+    if (
+      payment.order_payment_status === "pending" &&
+      payment.payment_status === "pending" &&
+      ["active", "uncertain"].includes(payment.payment_session_state ?? "")
+    ) {
+      try {
+        const config = getDokuConfig();
+        const { data: latestPayment, error: latestPaymentError } =
+          await serviceSupabase
+            .from("payments")
+            .select(
+              "id, amount, gateway_invoice_number, gateway_request_id, gateway_transaction_id",
+            )
+            .eq("order_id", orderId)
+            .eq("payment_gateway", "doku")
+            .eq("payment_status", "pending")
+            .in("payment_session_state", ["active", "uncertain"])
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (
+          !latestPaymentError &&
+          latestPayment?.gateway_invoice_number &&
+          latestPayment.gateway_request_id
+        ) {
+          const gatewayStatus = await getDokuCheckoutStatus({
+            config,
+            invoiceNumber: latestPayment.gateway_invoice_number,
+          });
+          const isPaid =
+            gatewayStatus.transactionStatus === "SUCCESS" ||
+            gatewayStatus.transactionStatus === "PAID" ||
+            gatewayStatus.orderStatus === "PAID";
+          const referenceMatches =
+            gatewayStatus.invoiceNumber ===
+              latestPayment.gateway_invoice_number &&
+            gatewayStatus.amount === Number(latestPayment.amount) &&
+            (gatewayStatus.originalRequestId === null ||
+              gatewayStatus.originalRequestId ===
+                latestPayment.gateway_request_id);
+
+          if (isPaid && referenceMatches) {
+            const { error: reconcileError } = await serviceSupabase.rpc(
+              "doku_record_reconciliation",
+              {
+                p_payment_id: latestPayment.id,
+                p_status: "SUCCESS",
+                p_invoice_number: gatewayStatus.invoiceNumber,
+                p_amount: gatewayStatus.amount,
+                p_original_request_id:
+                  gatewayStatus.originalRequestId ??
+                  latestPayment.gateway_request_id,
+                p_gateway_transaction_id: gatewayStatus.gatewayTransactionId,
+              },
+            );
+
+            if (reconcileError) {
+              logDokuPaymentStatusDiagnostic({
+                correlationId,
+                stage: "gateway_status_reconcile_failed",
+                category: "gateway_status_reconcile_failed",
+                httpStatus: 200,
+              });
+            } else {
+              const { data: refreshedStatuses, error: refreshError } =
+                await serviceSupabase.rpc("doku_get_order_payment_status", {
+                  p_order_id: orderId,
+                });
+              if (!refreshError && refreshedStatuses?.[0]) {
+                payment = refreshedStatuses[0];
+              }
+            }
+          }
+        }
+      } catch {
+        // Active status inquiry is best-effort; keep returning local status.
+        logDokuPaymentStatusDiagnostic({
+          correlationId,
+          stage: "gateway_status_inquiry_failed",
+          category: "gateway_status_inquiry_failed",
+          httpStatus: 200,
+        });
+      }
+    }
+
     let paymentUrl: string | null = null;
     if (
       payment.payment_url &&

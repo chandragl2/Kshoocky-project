@@ -2271,3 +2271,60 @@ test("doku_sandbox_checkout_host_validation_and_safe_host_diagnostics", async ()
   assert.equal(combinedLogs.includes("secretTokenSpoof456"), false);
   assert.equal(combinedLogs.includes("/checkout-link-v2/"), false);
 });
+
+test("doku_status_route_performs_active_inquiry_and_notify_route_logs_safe_diagnostics", () => {
+  const statusRoute = readFileSync(
+    new URL("../app/api/payments/doku/status/[orderId]/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(statusRoute, /getDokuCheckoutStatus\(/);
+  assert.match(statusRoute, /"doku_record_reconciliation"/);
+  assert.match(statusRoute, /gateway_status_inquiry_failed/);
+  assert.match(statusRoute, /gateway_status_reconcile_failed/);
+
+  const notifyRoute = readFileSync(
+    new URL("../app/api/payments/doku/notify/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(notifyRoute, /logDokuNotificationDiagnostic\(/);
+  assert.match(notifyRoute, /signature_or_payload_invalid/);
+
+  const originalError = console.error;
+  const loggedLines = [];
+  console.error = (message) => {
+    loggedLines.push(String(message));
+  };
+  try {
+    diagnosticModule.logDokuNotificationDiagnostic({
+      correlationId: "123e4567-e89b-42d3-a456-426614174000",
+      stage: "signature_or_payload_invalid",
+      category: "signature_or_payload_invalid",
+      reasonCode: "signature_invalid",
+      httpStatus: 401,
+      hasClientId: true,
+      hasRequestId: true,
+      hasTimestamp: true,
+      hasSignature: false,
+      signature: "HMACSHA256=must-not-leak",
+      body: "raw-body-must-not-leak",
+    });
+  } finally {
+    console.error = originalError;
+  }
+
+  assert.equal(loggedLines.length, 1);
+  const parsed = JSON.parse(loggedLines[0]);
+  assert.deepEqual(parsed, {
+    event: "doku.notification.diagnostic",
+    correlationId: "123e4567-e89b-42d3-a456-426614174000",
+    stage: "signature_or_payload_invalid",
+    category: "signature_or_payload_invalid",
+    reasonCode: "signature_invalid",
+    httpStatus: 401,
+    hasClientId: true,
+    hasRequestId: true,
+    hasTimestamp: true,
+    hasSignature: false,
+  });
+  assert.equal(loggedLines[0].includes("must-not-leak"), false);
+});

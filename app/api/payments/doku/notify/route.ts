@@ -1,9 +1,35 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDokuConfig } from "@/lib/doku/config";
+import {
+  logDokuNotificationDiagnostic,
+  type DokuNotificationDiagnosticReasonCode,
+} from "@/lib/doku/diagnostics";
 import { verifyDokuNotification } from "@/lib/doku/notification";
 import { createServiceRoleSupabaseClient } from "@/lib/supabase/server";
 
 const maximumBodyLength = 65_536;
+
+function classifyNotificationVerificationError(
+  error: unknown,
+): DokuNotificationDiagnosticReasonCode {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (message.includes("headers are incomplete")) return "headers_incomplete";
+  if (message.includes("timestamp")) return "timestamp_invalid";
+  if (message.includes("signature")) return "signature_invalid";
+  if (message.includes("valid json")) return "json_invalid";
+  if (message.includes("request reference is missing")) {
+    return "reference_missing";
+  }
+  if (
+    message.includes("fields are invalid") ||
+    message.includes("missing transaction or order") ||
+    message.includes("transaction time")
+  ) {
+    return "payload_fields_invalid";
+  }
+  return "notification_verification_failed";
+}
 
 async function readRawBody(request: NextRequest) {
   const contentLength = Number(request.headers.get("content-length"));
@@ -30,16 +56,40 @@ async function readRawBody(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const correlationId = randomUUID();
+  const headerFlags = {
+    hasClientId: Boolean(request.headers.get("Client-Id")),
+    hasRequestId: Boolean(request.headers.get("Request-Id")),
+    hasTimestamp: Boolean(request.headers.get("Request-Timestamp")),
+    hasSignature: Boolean(request.headers.get("Signature")),
+  };
+
   let body: string;
   try {
     body = await readRawBody(request);
   } catch {
+    logDokuNotificationDiagnostic({
+      correlationId,
+      stage: "body_read_failed",
+      category: "body_read_failed",
+      reasonCode: "body_too_large_or_missing",
+      httpStatus: 413,
+      ...headerFlags,
+    });
     return NextResponse.json(
       { error: "Notifikasi tidak valid." },
       { status: 413 },
     );
   }
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    logDokuNotificationDiagnostic({
+      correlationId,
+      stage: "content_type_invalid",
+      category: "content_type_invalid",
+      reasonCode: "unsupported_media_type",
+      httpStatus: 415,
+      ...headerFlags,
+    });
     return NextResponse.json(
       { error: "Format notifikasi tidak didukung." },
       { status: 415 },
@@ -52,6 +102,14 @@ export async function POST(request: NextRequest) {
     config = getDokuConfig();
     serviceSupabase = createServiceRoleSupabaseClient();
   } catch {
+    logDokuNotificationDiagnostic({
+      correlationId,
+      stage: "config_init_failed",
+      category: "config_init_failed",
+      reasonCode: "config_unavailable",
+      httpStatus: 503,
+      ...headerFlags,
+    });
     return NextResponse.json(
       { error: "Notifikasi belum dapat diproses." },
       { status: 503 },
@@ -71,7 +129,15 @@ export async function POST(request: NextRequest) {
       config,
       notificationUrl: config.notificationUrl,
     });
-  } catch {
+  } catch (error) {
+    logDokuNotificationDiagnostic({
+      correlationId,
+      stage: "signature_or_payload_invalid",
+      category: "signature_or_payload_invalid",
+      reasonCode: classifyNotificationVerificationError(error),
+      httpStatus: 401,
+      ...headerFlags,
+    });
     return NextResponse.json(
       { error: "Signature atau isi notifikasi tidak valid." },
       { status: 401 },
@@ -147,6 +213,14 @@ export async function POST(request: NextRequest) {
         );
       }
     }
+    logDokuNotificationDiagnostic({
+      correlationId,
+      stage: "rpc_record_failed",
+      category: "rpc_record_failed",
+      reasonCode: "rpc_processing_failed",
+      httpStatus: 503,
+      ...headerFlags,
+    });
     return NextResponse.json(
       { error: "Notifikasi belum dapat dicatat. DOKU dapat mengirim ulang." },
       { status: 503 },

@@ -293,6 +293,8 @@ export const dokuPaymentStatusDiagnosticCategories = [
   "doku_config_invalid",
   "payment_url_validation_failed",
   "payment_status_unexpected_error",
+  "gateway_status_inquiry_failed",
+  "gateway_status_reconcile_failed",
 ] as const;
 
 export type DokuPaymentStatusDiagnosticCategory =
@@ -340,5 +342,104 @@ export function logDokuPaymentStatusDiagnostic(
     console.error(JSON.stringify(record));
   } catch {
     // Diagnostics must never interrupt payment status responses.
+  }
+}
+
+export const dokuNotificationDiagnosticCategories = [
+  "body_read_failed",
+  "content_type_invalid",
+  "config_init_failed",
+  "signature_or_payload_invalid",
+  "rpc_record_failed",
+] as const;
+
+export const dokuNotificationDiagnosticReasonCodes = [
+  "body_too_large_or_missing",
+  "unsupported_media_type",
+  "config_unavailable",
+  "headers_incomplete",
+  "timestamp_invalid",
+  "signature_invalid",
+  "json_invalid",
+  "payload_fields_invalid",
+  "reference_missing",
+  "notification_verification_failed",
+  "rpc_processing_failed",
+] as const;
+
+export type DokuNotificationDiagnosticCategory =
+  (typeof dokuNotificationDiagnosticCategories)[number];
+
+export type DokuNotificationDiagnosticReasonCode =
+  (typeof dokuNotificationDiagnosticReasonCodes)[number];
+
+export type DokuNotificationDiagnosticLog = {
+  correlationId: string;
+  stage: DokuNotificationDiagnosticCategory;
+  category: DokuNotificationDiagnosticCategory;
+  reasonCode?: DokuNotificationDiagnosticReasonCode;
+  httpStatus?: number;
+  hasClientId?: boolean;
+  hasRequestId?: boolean;
+  hasTimestamp?: boolean;
+  hasSignature?: boolean;
+};
+
+const notificationDiagnosticCategorySet = new Set<string>(
+  dokuNotificationDiagnosticCategories,
+);
+const notificationDiagnosticReasonCodeSet = new Set<string>(
+  dokuNotificationDiagnosticReasonCodes,
+);
+
+export function logDokuNotificationDiagnostic(
+  input: DokuNotificationDiagnosticLog,
+) {
+  try {
+    if (
+      !uuidPattern.test(input.correlationId) ||
+      !notificationDiagnosticCategorySet.has(input.stage) ||
+      !notificationDiagnosticCategorySet.has(input.category)
+    ) {
+      return;
+    }
+
+    const record: Record<string, string | number | boolean> = {
+      event: "doku.notification.diagnostic",
+      correlationId: input.correlationId,
+      stage: input.stage,
+      category: input.category,
+    };
+
+    if (
+      input.reasonCode &&
+      notificationDiagnosticReasonCodeSet.has(input.reasonCode)
+    ) {
+      record.reasonCode = input.reasonCode;
+    }
+    if (
+      typeof input.httpStatus === "number" &&
+      Number.isInteger(input.httpStatus) &&
+      input.httpStatus >= 100 &&
+      input.httpStatus <= 599
+    ) {
+      record.httpStatus = input.httpStatus;
+    }
+    if (isOptionalBoolean(input.hasClientId)) {
+      record.hasClientId = input.hasClientId;
+    }
+    if (isOptionalBoolean(input.hasRequestId)) {
+      record.hasRequestId = input.hasRequestId;
+    }
+    if (isOptionalBoolean(input.hasTimestamp)) {
+      record.hasTimestamp = input.hasTimestamp;
+    }
+    if (isOptionalBoolean(input.hasSignature)) {
+      record.hasSignature = input.hasSignature;
+    }
+
+    console.error(JSON.stringify(record));
+  } catch {
+    // Diagnostics must never interrupt webhook responses.
   }
 }
