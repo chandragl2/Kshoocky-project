@@ -295,21 +295,91 @@ export const dokuPaymentStatusDiagnosticCategories = [
   "payment_status_unexpected_error",
   "gateway_status_inquiry_failed",
   "gateway_status_reconcile_failed",
+  "inquiry_skipped",
+  "inquiry_executed",
+] as const;
+
+export const dokuPaymentStatusDiagnosticReasonCodes = [
+  "not_pending",
+  "payment_lookup_failed",
+  "missing_payment_reference",
+  "gateway_http_error",
+  "gateway_signature_invalid",
+  "gateway_response_invalid",
+  "gateway_reference_mismatch",
+  "gateway_request_failed",
+  "gateway_not_paid",
+  "local_reference_mismatch",
+  "reconcile_rpc_error",
+  "reconcile_succeeded",
 ] as const;
 
 export type DokuPaymentStatusDiagnosticCategory =
   (typeof dokuPaymentStatusDiagnosticCategories)[number];
 
+export type DokuPaymentStatusDiagnosticReasonCode =
+  (typeof dokuPaymentStatusDiagnosticReasonCodes)[number];
+
 export type DokuPaymentStatusDiagnosticLog = {
   correlationId: string;
   stage: DokuPaymentStatusDiagnosticCategory;
   category: DokuPaymentStatusDiagnosticCategory;
+  reasonCode?: DokuPaymentStatusDiagnosticReasonCode;
   httpStatus?: number;
+  orderPaymentStatus?: string | null;
+  paymentStatus?: string | null;
+  paymentSessionState?: string | null;
+  hasInvoiceNumber?: boolean;
+  gatewayTransactionStatus?: string | null;
+  gatewayOrderStatus?: string | null;
+  isPaid?: boolean;
+  referenceMatches?: boolean;
+  reconcileApplied?: boolean;
 };
 
 const statusDiagnosticCategorySet = new Set<string>(
   dokuPaymentStatusDiagnosticCategories,
 );
+const statusDiagnosticReasonCodeSet = new Set<string>(
+  dokuPaymentStatusDiagnosticReasonCodes,
+);
+const allowedLocalPaymentStatuses = new Set([
+  "pending",
+  "paid",
+  "failed",
+  "refunded",
+  "expired",
+  "cancelled",
+]);
+const allowedSessionStates = new Set([
+  "creating",
+  "active",
+  "uncertain",
+  "expired",
+  "cancelled",
+  "none",
+]);
+const safeGatewayStatusTokenPattern = /^[A-Z0-9_]{1,32}$/;
+
+function sanitizeAllowedStatus(
+  value: unknown,
+  allowed: Set<string>,
+  fallbackForNull?: string,
+): string | undefined {
+  if (value === null) return fallbackForNull;
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return fallbackForNull;
+  return allowed.has(normalized) ? normalized : "unknown";
+}
+
+function sanitizeGatewayStatusToken(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toUpperCase();
+  return safeGatewayStatusTokenPattern.test(normalized)
+    ? normalized
+    : undefined;
+}
 
 export function logDokuPaymentStatusDiagnostic(
   input: DokuPaymentStatusDiagnosticLog,
@@ -323,13 +393,19 @@ export function logDokuPaymentStatusDiagnostic(
       return;
     }
 
-    const record: Record<string, string | number> = {
+    const record: Record<string, string | number | boolean> = {
       event: "doku.payment_status.diagnostic",
       correlationId: input.correlationId,
       stage: input.stage,
       category: input.category,
     };
 
+    if (
+      input.reasonCode &&
+      statusDiagnosticReasonCodeSet.has(input.reasonCode)
+    ) {
+      record.reasonCode = input.reasonCode;
+    }
     if (
       typeof input.httpStatus === "number" &&
       Number.isInteger(input.httpStatus) &&
@@ -338,8 +414,61 @@ export function logDokuPaymentStatusDiagnostic(
     ) {
       record.httpStatus = input.httpStatus;
     }
+    const orderPaymentStatus = sanitizeAllowedStatus(
+      input.orderPaymentStatus,
+      allowedLocalPaymentStatuses,
+    );
+    if (orderPaymentStatus) {
+      record.orderPaymentStatus = orderPaymentStatus;
+    }
+    const paymentStatus = sanitizeAllowedStatus(
+      input.paymentStatus,
+      allowedLocalPaymentStatuses,
+    );
+    if (paymentStatus) {
+      record.paymentStatus = paymentStatus;
+    }
+    const paymentSessionState = sanitizeAllowedStatus(
+      input.paymentSessionState,
+      allowedSessionStates,
+      "none",
+    );
+    if (paymentSessionState) {
+      record.paymentSessionState = paymentSessionState;
+    }
+    if (isOptionalBoolean(input.hasInvoiceNumber)) {
+      record.hasInvoiceNumber = input.hasInvoiceNumber;
+    }
+    const gatewayTransactionStatus = sanitizeGatewayStatusToken(
+      input.gatewayTransactionStatus,
+    );
+    if (gatewayTransactionStatus) {
+      record.gatewayTransactionStatus = gatewayTransactionStatus;
+    }
+    const gatewayOrderStatus = sanitizeGatewayStatusToken(
+      input.gatewayOrderStatus,
+    );
+    if (gatewayOrderStatus) {
+      record.gatewayOrderStatus = gatewayOrderStatus;
+    }
+    if (isOptionalBoolean(input.isPaid)) {
+      record.isPaid = input.isPaid;
+    }
+    if (isOptionalBoolean(input.referenceMatches)) {
+      record.referenceMatches = input.referenceMatches;
+    }
+    if (isOptionalBoolean(input.reconcileApplied)) {
+      record.reconcileApplied = input.reconcileApplied;
+    }
 
-    console.error(JSON.stringify(record));
+    const isInfoCategory =
+      input.category === "inquiry_skipped" ||
+      input.category === "inquiry_executed";
+    if (isInfoCategory) {
+      console.info(JSON.stringify(record));
+    } else {
+      console.error(JSON.stringify(record));
+    }
   } catch {
     // Diagnostics must never interrupt payment status responses.
   }

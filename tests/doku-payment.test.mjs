@@ -2328,3 +2328,96 @@ test("doku_status_route_performs_active_inquiry_and_notify_route_logs_safe_diagn
   });
   assert.equal(loggedLines[0].includes("must-not-leak"), false);
 });
+
+test("doku_check_status_accepts_body_digest_response_signature_and_decimal_zero_amount", async () => {
+  assert.ok(checkStatusModule, "expected DOKU Check Status client");
+  const result = await checkStatusModule.getDokuCheckoutStatus({
+    config: {
+      environment: "sandbox",
+      clientId: "MCH-test",
+      secretKey,
+      apiBaseUrl: "https://api-sandbox.doku.com",
+      checkoutUrlHost: "sandbox.doku.com",
+      notificationUrl,
+      returnUrl: "https://shop.example/payment/return",
+    },
+    invoiceNumber: "KSH-20261116-00A25C",
+    fetchImpl: async (_url, init) => {
+      const responseBody = JSON.stringify({
+        transaction: {
+          status: "SUCCESS",
+          original_request_id: "checkout-request-123",
+        },
+        order: { invoice_number: "KSH-20261116-00A25C", amount: "60000.00" },
+      });
+      const timestamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+      const signature = createDokuSignature({
+        clientId: "MCH-test",
+        requestId: init.headers["Request-Id"],
+        timestampHeader: "Response-Timestamp",
+        timestamp,
+        requestTarget: "/orders/v1/status/KSH-20261116-00A25C",
+        body: responseBody,
+        secretKey,
+      }).signature;
+      return new Response(responseBody, {
+        status: 200,
+        headers: {
+          "Client-Id": "MCH-test",
+          "Request-Id": init.headers["Request-Id"],
+          "Response-Timestamp": timestamp,
+          Signature: signature,
+        },
+      });
+    },
+  });
+
+  assert.equal(result.invoiceNumber, "KSH-20261116-00A25C");
+  assert.equal(result.amount, 60000);
+  assert.equal(result.transactionStatus, "SUCCESS");
+
+  const originalInfo = console.info;
+  const infoLines = [];
+  console.info = (message) => {
+    infoLines.push(String(message));
+  };
+  try {
+    diagnosticModule.logDokuPaymentStatusDiagnostic({
+      correlationId: "11111111-1111-4111-8111-111111111111",
+      stage: "inquiry_executed",
+      category: "inquiry_executed",
+      reasonCode: "reconcile_succeeded",
+      httpStatus: 200,
+      orderPaymentStatus: "paid",
+      paymentStatus: "paid",
+      paymentSessionState: null,
+      hasInvoiceNumber: true,
+      gatewayTransactionStatus: "SUCCESS",
+      gatewayOrderStatus: "PAID",
+      isPaid: true,
+      referenceMatches: true,
+      reconcileApplied: true,
+    });
+  } finally {
+    console.info = originalInfo;
+  }
+
+  assert.equal(infoLines.length, 1);
+  assert.deepEqual(JSON.parse(infoLines[0]), {
+    event: "doku.payment_status.diagnostic",
+    correlationId: "11111111-1111-4111-8111-111111111111",
+    stage: "inquiry_executed",
+    category: "inquiry_executed",
+    reasonCode: "reconcile_succeeded",
+    httpStatus: 200,
+    orderPaymentStatus: "paid",
+    paymentStatus: "paid",
+    paymentSessionState: "none",
+    hasInvoiceNumber: true,
+    gatewayTransactionStatus: "SUCCESS",
+    gatewayOrderStatus: "PAID",
+    isPaid: true,
+    referenceMatches: true,
+    reconcileApplied: true,
+  });
+});

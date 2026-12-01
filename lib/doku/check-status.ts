@@ -30,7 +30,7 @@ function parseAmount(value: unknown) {
   const amount =
     typeof value === "number"
       ? value
-      : typeof value === "string" && /^\d+$/.test(value)
+      : typeof value === "string" && /^\d+(?:\.0+)?$/.test(value)
         ? Number(value)
         : NaN;
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
@@ -98,11 +98,8 @@ export async function getDokuCheckoutStatus({
   const responseTimestamp = response.headers.get("Response-Timestamp") ?? "";
   const responseSignature = response.headers.get("Signature") ?? "";
   const responseTimestampMs = Date.parse(responseTimestamp);
-  if (
-    responseRequestId !== requestId ||
-    !Number.isFinite(responseTimestampMs) ||
-    Math.abs(Date.now() - responseTimestampMs) > responseTimestampToleranceMs ||
-    !verifyDokuSignature({
+  const signatureValid =
+    verifyDokuSignature({
       clientId: responseClientId,
       expectedClientId: config.clientId,
       requestId: responseRequestId,
@@ -111,7 +108,23 @@ export async function getDokuCheckoutStatus({
       requestTarget,
       secretKey: config.secretKey,
       signature: responseSignature,
-    })
+    }) ||
+    verifyDokuSignature({
+      clientId: responseClientId,
+      expectedClientId: config.clientId,
+      requestId: responseRequestId,
+      timestampHeader: "Response-Timestamp",
+      timestamp: responseTimestamp,
+      requestTarget,
+      body,
+      secretKey: config.secretKey,
+      signature: responseSignature,
+    });
+  if (
+    responseRequestId !== requestId ||
+    !Number.isFinite(responseTimestampMs) ||
+    Math.abs(Date.now() - responseTimestampMs) > responseTimestampToleranceMs ||
+    !signatureValid
   ) {
     throw new Error("DOKU Check Status response signature is invalid.");
   }
