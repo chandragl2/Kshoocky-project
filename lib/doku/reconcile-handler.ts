@@ -20,6 +20,9 @@ export type DokuReconciliationRecord = {
 
 export type DokuReconciliationClient = {
   recover(): Promise<{ error: unknown | null }>;
+  expireAbandoned?: (
+    graceMinutes?: number,
+  ) => Promise<{ data?: number | null; error: unknown | null }>;
   list(
     limit: number,
   ): Promise<{
@@ -96,6 +99,23 @@ export async function handleDokuReconcile(
       { error: "Stale DOKU payment attempts could not be recovered." },
       { status: 503 },
     );
+  }
+
+  if (client.expireAbandoned) {
+    try {
+      const { error } = await client.expireAbandoned();
+      if (error) {
+        return Response.json(
+          { error: "Abandoned pending orders could not be expired." },
+          { status: 503 },
+        );
+      }
+    } catch {
+      return Response.json(
+        { error: "Abandoned pending orders could not be expired." },
+        { status: 503 },
+      );
+    }
   }
 
   let candidates: DokuReconciliationCandidate[];

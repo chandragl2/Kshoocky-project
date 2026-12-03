@@ -978,3 +978,81 @@ test("incident observation preflight validates index definitions and observation
   );
   assert.match(successTest, /observation\.reason_code = 'notification_replay_conflict'/);
 });
+
+test("reconciliation_handler_expires_abandoned_pending_orders_and_restores_inventory", async () => {
+  const migration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261203000000_doku_expire_abandoned_pending_orders.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    migration,
+    /CREATE OR REPLACE FUNCTION public\.doku_expire_abandoned_pending_orders/i,
+  );
+  assert.match(migration, /NOT EXISTS\s*\(\s*SELECT 1\s+FROM public\.payments/i);
+  assert.match(migration, /public\.doku_restore_order_inventory_once/i);
+  assert.match(migration, /SET payment_status = 'expired',\s*order_status = 'cancelled'/i);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.doku_expire_abandoned_pending_orders/i);
+
+  const cronRoute = readFileSync(
+    new URL("../app/api/cron/doku-reconcile/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(cronRoute, /"doku_expire_abandoned_pending_orders"/);
+
+  const callOrder = [];
+  await withCronSecret(cronSecret, async () => {
+    const response = await reconcileHandlerModule.handleDokuReconcile(
+      cronRequest(`Bearer ${cronSecret}`),
+      {
+        getConfig: () => statusConfig,
+        getStatus: async () => {
+          throw new Error("should not call getStatus when no candidates");
+        },
+        createClient: () => ({
+          recover: async () => {
+            callOrder.push("recover");
+            return { error: null };
+          },
+          expireAbandoned: async () => {
+            callOrder.push("expireAbandoned");
+            return { data: 2, error: null };
+          },
+          list: async () => {
+            callOrder.push("list");
+            return { data: [], error: null };
+          },
+          record: async () => ({ error: null }),
+          recordIncident: async () => ({ data: null, error: null }),
+          defer: async () => ({ error: null }),
+        }),
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(callOrder, ["recover", "expireAbandoned", "list"]);
+
+    const errorResponse = await reconcileHandlerModule.handleDokuReconcile(
+      cronRequest(`Bearer ${cronSecret}`),
+      {
+        getConfig: () => statusConfig,
+        getStatus: async () => {
+          throw new Error("should not call getStatus");
+        },
+        createClient: () => ({
+          recover: async () => ({ error: null }),
+          expireAbandoned: async () => ({
+            data: null,
+            error: new Error("rpc failed"),
+          }),
+          list: async () => ({ data: [], error: null }),
+          record: async () => ({ error: null }),
+          recordIncident: async () => ({ data: null, error: null }),
+          defer: async () => ({ error: null }),
+        }),
+      },
+    );
+    assert.equal(errorResponse.status, 503);
+  });
+});
