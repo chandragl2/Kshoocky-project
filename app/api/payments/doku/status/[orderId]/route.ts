@@ -134,7 +134,9 @@ export async function GET(
 
     const { data: order, error: ownerError } = await serviceSupabase
       .from("orders")
-      .select("id")
+      .select(
+        "id, total_price, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
+      )
       .eq("id", orderId)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -147,6 +149,8 @@ export async function GET(
         { status: 404 },
       );
     }
+
+    let orderRecord = order;
 
     const { data: statuses, error: statusError } = await serviceSupabase.rpc(
       "doku_get_order_payment_status",
@@ -162,7 +166,8 @@ export async function GET(
     let payment = statuses[0];
 
     const shouldAttemptInquiry =
-      payment.order_payment_status === "pending" &&
+      (payment.order_payment_status === "pending" ||
+        payment.order_payment_status === "partially_paid") &&
       payment.payment_status === "pending";
 
     if (!shouldAttemptInquiry) {
@@ -283,6 +288,16 @@ export async function GET(
               if (!refreshError && refreshedStatuses?.[0]) {
                 payment = refreshedStatuses[0];
               }
+              const { data: refreshedOrder } = await serviceSupabase
+                .from("orders")
+                .select(
+                  "id, total_price, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
+                )
+                .eq("id", orderId)
+                .maybeSingle();
+              if (refreshedOrder) {
+                orderRecord = refreshedOrder;
+              }
               logDokuPaymentStatusDiagnostic({
                 correlationId,
                 stage: "inquiry_executed",
@@ -366,6 +381,27 @@ export async function GET(
       }
     }
 
+    const totalPrice = Number(orderRecord.total_price ?? 0);
+    const paidAmount =
+      payment.order_payment_status === "paid"
+        ? totalPrice
+        : Number(orderRecord.paid_amount ?? 0);
+    const dpAmount =
+      orderRecord.dp_amount !== null && orderRecord.dp_amount !== undefined
+        ? Number(orderRecord.dp_amount)
+        : null;
+    const remainingAmount =
+      payment.order_payment_status === "paid"
+        ? 0
+        : Math.max(0, totalPrice - paidAmount);
+    const paymentScheme = orderRecord.payment_scheme === "dp" ? "dp" : "full";
+    const paymentStage =
+      paymentScheme === "dp"
+        ? payment.order_payment_status === "pending"
+          ? "dp"
+          : "final"
+        : "full";
+
     return NextResponse.json({
       orderPaymentStatus: payment.order_payment_status,
       orderStatus: payment.order_status,
@@ -373,6 +409,12 @@ export async function GET(
       paymentSessionState: payment.payment_session_state,
       paymentExpiresAt: payment.payment_expires_at,
       paymentUrl,
+      paymentScheme,
+      paymentStage,
+      dpAmount,
+      paidAmount,
+      remainingAmount,
+      settlementOpenedAt: orderRecord.settlement_opened_at ?? null,
     });
   } catch {
     return statusLoadFailureResponse(

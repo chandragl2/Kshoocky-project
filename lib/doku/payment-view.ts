@@ -4,6 +4,12 @@ export type PaymentDetails = {
   paymentSessionState: string | null;
   paymentExpiresAt: string | null;
   paymentUrl: string | null;
+  paymentScheme?: "full" | "dp";
+  paymentStage?: "full" | "dp" | "final";
+  dpAmount?: number | null;
+  paidAmount?: number;
+  remainingAmount?: number;
+  settlementOpenedAt?: string | null;
 };
 
 function isUnknownRecord(value: unknown): value is Record<string, unknown> {
@@ -18,6 +24,12 @@ export function parseDokuPaymentDetails(value: unknown): PaymentDetails | null {
     paymentSessionState,
     paymentExpiresAt,
     paymentUrl,
+    paymentScheme,
+    paymentStage,
+    dpAmount,
+    paidAmount,
+    remainingAmount,
+    settlementOpenedAt,
   } = value;
   if (
     typeof orderPaymentStatus !== "string" ||
@@ -29,7 +41,8 @@ export function parseDokuPaymentDetails(value: unknown): PaymentDetails | null {
   ) {
     return null;
   }
-  return {
+
+  const parsed: PaymentDetails = {
     orderPaymentStatus,
     paymentStatus,
     paymentSessionState:
@@ -38,6 +51,32 @@ export function parseDokuPaymentDetails(value: unknown): PaymentDetails | null {
       typeof paymentExpiresAt === "string" ? paymentExpiresAt : null,
     paymentUrl: typeof paymentUrl === "string" ? paymentUrl : null,
   };
+
+  if (paymentScheme === "full" || paymentScheme === "dp") {
+    parsed.paymentScheme = paymentScheme;
+  }
+  if (
+    paymentStage === "full" ||
+    paymentStage === "dp" ||
+    paymentStage === "final"
+  ) {
+    parsed.paymentStage = paymentStage;
+  }
+  if (typeof dpAmount === "number" || dpAmount === null) {
+    parsed.dpAmount = typeof dpAmount === "number" ? dpAmount : null;
+  }
+  if (typeof paidAmount === "number") {
+    parsed.paidAmount = paidAmount;
+  }
+  if (typeof remainingAmount === "number") {
+    parsed.remainingAmount = remainingAmount;
+  }
+  if (typeof settlementOpenedAt === "string" || settlementOpenedAt === null) {
+    parsed.settlementOpenedAt =
+      typeof settlementOpenedAt === "string" ? settlementOpenedAt : null;
+  }
+
+  return parsed;
 }
 
 export function resolveDisplayedPaymentStatus(

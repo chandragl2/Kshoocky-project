@@ -18,11 +18,11 @@ type Address = Database["public"]["Tables"]["addresses"]["Row"];
 type CheckoutItem = Pick<CartItem, "id" | "product_id" | "variant_id" | "quantity"> & {
   products: Pick<
     Product,
-    "id" | "title" | "image_url" | "price" | "stock" | "status" | "is_catalog"
+    "id" | "title" | "image_url" | "price" | "stock" | "status" | "is_catalog" | "po_status"
   > | null;
   product_variants: Pick<
     Variant,
-    "id" | "sku" | "label" | "image_url" | "price" | "stock" | "status"
+    "id" | "sku" | "label" | "image_url" | "price" | "dp_price" | "stock" | "status"
   > | null;
 };
 type CheckoutAttempt = { idempotencyKey: string; addressId: string };
@@ -41,6 +41,7 @@ export default function CheckoutPage() {
   const [items, setItems] = useState<CheckoutItem[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [paymentScheme, setPaymentScheme] = useState<"full" | "dp">("full");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -113,7 +114,7 @@ export default function CheckoutPage() {
         const { data, error: itemsError } = await supabase
           .from("cart_items")
           .select(
-            "id, product_id, variant_id, quantity, products(id, title, image_url, price, stock, status, is_catalog), product_variants(id, sku, label, image_url, price, stock, status)",
+            "id, product_id, variant_id, quantity, products(id, title, image_url, price, stock, status, is_catalog, po_status), product_variants(id, sku, label, image_url, price, dp_price, stock, status)",
           )
           .eq("cart_id", cart.id)
           .order("created_at", { ascending: true });
@@ -153,6 +154,26 @@ export default function CheckoutPage() {
   const shippingFee = 0;
   const discount = 0;
   const total = subtotal + shippingFee - discount;
+  const isDpEligible =
+    items.length > 0 &&
+    items.every(
+      (item) =>
+        item.products?.po_status === "preorder" &&
+        item.product_variants !== null &&
+        item.product_variants.dp_price !== null &&
+        item.product_variants.dp_price > 0 &&
+        item.product_variants.dp_price < item.product_variants.price,
+    );
+  const dpTotal = isDpEligible
+    ? items.reduce(
+        (sum, item) =>
+          sum + (item.product_variants?.dp_price ?? 0) * item.quantity,
+        0,
+      )
+    : 0;
+  const effectivePaymentScheme: "full" | "dp" = isDpEligible
+    ? paymentScheme
+    : "full";
   const unavailableItems = items.filter(
     (item) =>
       !item.products ||
@@ -233,7 +254,10 @@ export default function CheckoutPage() {
           "Content-Type": "application/json",
           "Idempotency-Key": attempt.idempotencyKey,
         },
-        body: JSON.stringify({ addressId: attempt.addressId }),
+        body: JSON.stringify({
+          addressId: attempt.addressId,
+          paymentScheme: effectivePaymentScheme,
+        }),
       });
       const responseBody: unknown = await response.json().catch(() => null);
       if (!response.ok) {
@@ -463,9 +487,24 @@ export default function CheckoutPage() {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h3 className="break-words text-sm font-extrabold text-[#0F3854]">
-                          {product?.title ?? "Produk tidak tersedia"}
-                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="break-words text-sm font-extrabold text-[#0F3854]">
+                            {product?.title ?? "Produk tidak tersedia"}
+                          </h3>
+                          {product && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                product.po_status === "preorder"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              {product.po_status === "preorder"
+                                ? "Pre-Order"
+                                : "Ready Stock"}
+                            </span>
+                          )}
+                        </div>
                         {variant && variant.label !== "Default" && (
                           <p className="mt-1 text-xs font-semibold text-slate-500">
                             {variant.label} · SKU {variant.sku}
@@ -524,12 +563,74 @@ export default function CheckoutPage() {
             </div>
             <div className="flex items-center justify-between gap-3 py-4">
               <span className="text-sm font-extrabold text-[#0F3854]">
-                Total
+                Total Harga
               </span>
               <span className="text-lg font-extrabold text-[#0F3854]">
                 {formatCurrency(total)}
               </span>
             </div>
+            {isDpEligible ? (
+              <fieldset className="mb-4 space-y-2 border-t border-slate-100 pt-4">
+                <legend className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
+                  Metode Pembayaran PO
+                </legend>
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs transition ${
+                    effectivePaymentScheme === "full"
+                      ? "border-[#0F3854] bg-[#f3f8fb]"
+                      : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment-scheme"
+                    value="full"
+                    checked={effectivePaymentScheme === "full"}
+                    onChange={() => setPaymentScheme("full")}
+                    disabled={checkoutAttempt !== null}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#0F3854]"
+                  />
+                  <span>
+                    <span className="block font-bold text-[#0F3854]">
+                      Full Payment — {formatCurrency(total)}
+                    </span>
+                    <span className="mt-0.5 block text-slate-500">
+                      Bayar lunas sekarang tanpa tagihan pelunasan lagi.
+                    </span>
+                  </span>
+                </label>
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs transition ${
+                    effectivePaymentScheme === "dp"
+                      ? "border-[#0F3854] bg-[#f3f8fb]"
+                      : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment-scheme"
+                    value="dp"
+                    checked={effectivePaymentScheme === "dp"}
+                    onChange={() => setPaymentScheme("dp")}
+                    disabled={checkoutAttempt !== null}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#0F3854]"
+                  />
+                  <span>
+                    <span className="block font-bold text-[#0F3854]">
+                      Down Payment (DP) — {formatCurrency(dpTotal)}
+                    </span>
+                    <span className="mt-0.5 block text-slate-500">
+                      Sisa pelunasan {formatCurrency(total - dpTotal)} dibayar
+                      saat barang siap dikirim.
+                    </span>
+                  </span>
+                </label>
+              </fieldset>
+            ) : (
+              <p className="mb-4 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
+                Metode pembayaran: <strong>Full Payment</strong>
+              </p>
+            )}
             <button
               type="button"
               onClick={() => void submitOrder()}

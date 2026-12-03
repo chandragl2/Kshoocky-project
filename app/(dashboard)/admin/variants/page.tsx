@@ -9,7 +9,7 @@ import type { Database } from "@/lib/supabase/database";
 
 type Product = Pick<
   Database["public"]["Tables"]["products"]["Row"],
-  "id" | "title" | "slug" | "price" | "stock" | "status" | "is_catalog"
+  "id" | "title" | "slug" | "price" | "stock" | "status" | "is_catalog" | "po_status"
 >;
 type Group = Database["public"]["Tables"]["product_option_groups"]["Row"];
 type OptionValue = Database["public"]["Tables"]["product_option_values"]["Row"];
@@ -20,6 +20,7 @@ type Variant = Pick<
   | "sku"
   | "label"
   | "price"
+  | "dp_price"
   | "stock"
   | "status"
   | "image_url"
@@ -33,6 +34,7 @@ const emptyVariantForm = {
   sku: "",
   label: "",
   price: "",
+  dpPrice: "",
   stock: "0",
   status: "active" as VariantStatus,
   imageUrl: "",
@@ -110,7 +112,7 @@ export default function AdminVariantsPage() {
       setReturnToEdit(params.get("returnTo") === "edit");
       const { data, error: queryError } = await createClient()
         .from("products")
-        .select("id, title, slug, price, stock, status, is_catalog")
+        .select("id, title, slug, price, stock, status, is_catalog, po_status")
         .eq("is_catalog", true)
         .order("title", { ascending: true });
       if (queryError) throw queryError;
@@ -168,7 +170,7 @@ export default function AdminVariantsPage() {
           .order("sort_order", { ascending: true }),
         client
           .from("product_variants")
-          .select("id, product_id, sku, label, price, stock, status, image_url, created_at, updated_at")
+          .select("id, product_id, sku, label, price, dp_price, stock, status, image_url, created_at, updated_at")
           .eq("product_id", productId)
           .order("created_at", { ascending: true }),
         client
@@ -372,6 +374,7 @@ export default function AdminVariantsPage() {
       sku: variant.sku,
       label: variant.label,
       price: String(variant.price),
+      dpPrice: variant.dp_price !== null ? String(variant.dp_price) : "",
       stock: String(variant.stock),
       status: variant.status,
       imageUrl: variant.image_url ?? "",
@@ -392,6 +395,20 @@ export default function AdminVariantsPage() {
     const stock = Number(variantForm.stock);
     if (!Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 0) {
       setError("Harga harus angka nol atau lebih dan stok harus bilangan bulat nol atau lebih.");
+      return;
+    }
+    const rawDp = variantForm.dpPrice.trim();
+    const parsedDpPrice =
+      selectedProduct?.po_status === "preorder" && rawDp !== ""
+        ? Number(rawDp)
+        : null;
+    if (
+      parsedDpPrice !== null &&
+      (!Number.isFinite(parsedDpPrice) ||
+        parsedDpPrice <= 0 ||
+        parsedDpPrice >= price)
+    ) {
+      setError("Harga DP harus lebih besar dari 0 dan lebih kecil dari harga penuh varian.");
       return;
     }
     const missingRequired = groups.find(
@@ -441,7 +458,7 @@ export default function AdminVariantsPage() {
         }
         setVariantForm((current) => ({ ...current, sku }));
       }
-      const { error: rpcError } = editingVariantId
+      const rpcResult = editingVariantId
         ? await client.rpc("admin_update_product_variant_with_options", {
             p_variant_id: editingVariantId,
             p_sku: sku,
@@ -462,7 +479,16 @@ export default function AdminVariantsPage() {
             p_image_url: variantForm.imageUrl.trim() || null,
             p_option_value_ids: optionValueIds,
           });
-      if (rpcError) throw rpcError;
+      if (rpcResult.error) throw rpcResult.error;
+      const savedVariantId =
+        editingVariantId || (typeof rpcResult.data === "string" ? rpcResult.data : "");
+      if (savedVariantId) {
+        const { error: dpError } = await client.rpc("admin_set_variant_dp_price", {
+          p_variant_id: savedVariantId,
+          p_dp_price: parsedDpPrice,
+        });
+        if (dpError) throw dpError;
+      }
       setNotice(editingVariantId ? "Varian berhasil diperbarui." : "Varian berhasil dibuat.");
       await loadProductConfig();
       await loadProducts();
@@ -869,6 +895,23 @@ export default function AdminVariantsPage() {
                     <input type="number" min="0" step="1" value={variantForm.price} onChange={(event) => setVariantForm((current) => ({ ...current, price: event.target.value }))} required className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 px-3 py-2" />
                   </label>
                   <label className="block text-sm font-semibold">
+                    Harga DP (Rp, opsional — khusus Pre-Order)
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={selectedProduct?.po_status === "preorder" ? variantForm.dpPrice : ""}
+                      onChange={(event) => setVariantForm((current) => ({ ...current, dpPrice: event.target.value }))}
+                      disabled={selectedProduct?.po_status !== "preorder"}
+                      placeholder={
+                        selectedProduct?.po_status === "preorder"
+                          ? "Kosongkan jika wajib Full Payment"
+                          : "Aktif hanya jika produk berstatus Pre-Order"
+                      }
+                      className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 px-3 py-2 disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </label>
+                  <label className="block text-sm font-semibold">
                     Stok
                     <input type="number" min="0" step="1" value={variantForm.stock} onChange={(event) => setVariantForm((current) => ({ ...current, stock: event.target.value }))} required className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 px-3 py-2" />
                   </label>
@@ -953,6 +996,12 @@ export default function AdminVariantsPage() {
                             </td>
                             <td className="px-3 py-3 font-bold text-[#b86645]">
                               {formatCurrency(variant.price)}
+                              {selectedProduct?.po_status === "preorder" &&
+                                variant.dp_price !== null && (
+                                  <span className="mt-0.5 block text-[11px] font-semibold text-amber-800">
+                                    DP: {formatCurrency(variant.dp_price)}
+                                  </span>
+                                )}
                             </td>
                             <td className="px-3 py-3 text-slate-700">
                               {variant.stock}

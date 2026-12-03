@@ -98,7 +98,9 @@ export async function POST(request: NextRequest) {
 
   const { data: order, error: orderError } = await serviceSupabase
     .from("orders")
-    .select("id, order_number, total_price, payment_status, order_status")
+    .select(
+      "id, order_number, total_price, payment_status, order_status, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
+    )
     .eq("id", orderId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -116,7 +118,42 @@ export async function POST(request: NextRequest) {
   if (!order) {
     return NextResponse.json({ error: "Pesanan tidak ditemukan." }, { status: 404 });
   }
-  if (order.payment_status !== "pending" || order.order_status !== "pending") {
+
+  let paymentStage: "full" | "dp" | "final";
+  let invoiceNumber: string;
+  let payableAmount: number;
+
+  if (
+    order.payment_scheme === "dp" &&
+    order.payment_status === "pending" &&
+    order.order_status === "pending"
+  ) {
+    paymentStage = "dp";
+    invoiceNumber = `${order.order_number}-DP`;
+    payableAmount = Number(order.dp_amount);
+  } else if (
+    order.payment_scheme === "dp" &&
+    order.payment_status === "partially_paid" &&
+    (order.order_status === "pending" || order.order_status === "processing")
+  ) {
+    if (!order.settlement_opened_at) {
+      return NextResponse.json(
+        { error: "Tagihan pelunasan belum dibuka oleh admin." },
+        { status: 409 },
+      );
+    }
+    paymentStage = "final";
+    invoiceNumber = `${order.order_number}-FINAL`;
+    payableAmount = Number(order.total_price) - Number(order.paid_amount ?? 0);
+  } else if (
+    order.payment_scheme === "full" &&
+    order.payment_status === "pending" &&
+    order.order_status === "pending"
+  ) {
+    paymentStage = "full";
+    invoiceNumber = order.order_number;
+    payableAmount = Number(order.total_price);
+  } else {
     return NextResponse.json(
       { error: "Pesanan ini tidak menunggu pembayaran." },
       { status: 409 },
@@ -128,8 +165,8 @@ export async function POST(request: NextRequest) {
     const returnUrl = new URL(config.returnUrl);
     returnUrl.searchParams.set("orderId", order.id);
     checkoutRequest = buildDokuCheckoutRequest({
-      orderNumber: order.order_number,
-      totalPrice: order.total_price,
+      orderNumber: invoiceNumber,
+      totalPrice: payableAmount,
       returnUrl: returnUrl.toString(),
       notificationUrl: config.notificationUrl,
     });
@@ -198,6 +235,7 @@ export async function POST(request: NextRequest) {
     try {
       return NextResponse.json({
         orderId,
+        paymentStage,
         paymentUrl: validateDokuPaymentUrl(
           attempt.payment_url,
           config.checkoutUrlHost,
@@ -271,6 +309,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       orderId,
+      paymentStage,
       paymentUrl: session.paymentUrl,
       paymentExpiresAt: session.expiresAt,
       checkoutUrlHost: config.checkoutUrlHost,

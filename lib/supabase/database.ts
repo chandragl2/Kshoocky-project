@@ -14,8 +14,11 @@ export type ProductStatus = "active" | "inactive" | "out_of_stock";
 export type ProductVariantStatus = "active" | "inactive" | "out_of_stock";
 export type InventoryMovementType = "checkout_decrement" | "order_cancel_restore" | "admin_adjustment";
 export type PaymentStatus = "pending" | "paid" | "failed" | "expired" | "refunded" | "cancelled";
-export type OrderPaymentStatus = "pending" | "paid" | "failed" | "refunded" | "expired";
+export type OrderPaymentStatus = "pending" | "partially_paid" | "paid" | "failed" | "refunded" | "expired";
 export type PaymentSessionState = "creating" | "active" | "uncertain" | "expired" | "cancelled";
+export type ProductPoStatus = "preorder" | "ready";
+export type PaymentScheme = "full" | "dp";
+export type PaymentStage = "full" | "dp" | "final";
 export type PreorderEventStatus = "draft" | "active" | "closed" | "cancelled";
 export type FeaturedEventMediaType = "image" | "video";
 
@@ -114,6 +117,7 @@ export interface Database {
           stock: number;
           image_url: string | null;
           is_catalog: boolean;
+          po_status: ProductPoStatus;
           status: ProductStatus;
           is_featured: boolean;
           created_at: string;
@@ -255,6 +259,7 @@ export interface Database {
           sku: string;
           label: string;
           price: number;
+          dp_price: number | null;
           stock: number;
           status: ProductVariantStatus;
           image_url: string | null;
@@ -540,6 +545,10 @@ export interface Database {
           total_price: number;
           payment_status: OrderPaymentStatus;
           order_status: OrderStatus;
+          payment_scheme: PaymentScheme;
+          dp_amount: number | null;
+          paid_amount: number;
+          settlement_opened_at: string | null;
           shipping_address: Json;
           notes: string;
           created_at: string;
@@ -555,6 +564,10 @@ export interface Database {
           total_price: number;
           payment_status: OrderPaymentStatus;
           order_status: OrderStatus;
+          payment_scheme: PaymentScheme;
+          dp_amount: number | null;
+          paid_amount: number;
+          settlement_opened_at: string | null;
           shipping_address: Json;
           notes: string;
           created_at?: string;
@@ -747,6 +760,7 @@ export interface Database {
           payment_url: string | null;
           gateway_expires_at: string | null;
           payment_session_state: PaymentSessionState | null;
+          payment_stage: PaymentStage;
           next_reconcile_at: string | null;
           reconciliation_error_code: string | null;
           last_notification_status: string | null;
@@ -1096,6 +1110,10 @@ export interface Database {
         Args: { p_order_id: string; p_order_status: OrderStatus };
         Returns: undefined;
       };
+      admin_open_order_settlement: {
+        Args: { p_order_id: string };
+        Returns: string;
+      };
       admin_create_shipment: {
         Args: { p_order_id: string; p_tracking_number: string };
         Returns: string;
@@ -1278,8 +1296,26 @@ export interface Database {
         Returns: string;
       };
       checkout_catalog_variant_idempotent: {
-        Args: { p_address_id: string; p_idempotency_key: string };
+        Args: {
+          p_address_id: string;
+          p_idempotency_key: string;
+          p_payment_scheme?: PaymentScheme;
+        };
         Returns: string;
+      };
+      admin_set_product_po_status: {
+        Args: {
+          p_product_id: string;
+          p_po_status: ProductPoStatus;
+        };
+        Returns: undefined;
+      };
+      admin_set_variant_dp_price: {
+        Args: {
+          p_variant_id: string;
+          p_dp_price: number | null;
+        };
+        Returns: undefined;
       };
       doku_begin_payment: {
         Args: {

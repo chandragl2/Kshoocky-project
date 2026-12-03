@@ -25,6 +25,7 @@ type Variant = Pick<
   | "sku"
   | "label"
   | "price"
+  | "dp_price"
   | "stock"
   | "status"
   | "image_url"
@@ -65,7 +66,7 @@ export default function ProductDetailPage() {
         const { data, error } = await client
           .from("products")
           .select(
-            "id, title, slug, description, category, price, stock, image_url, is_catalog, status, is_featured, created_at, updated_at",
+            "id, title, slug, description, category, price, stock, image_url, is_catalog, po_status, status, is_featured, created_at, updated_at",
           )
           .eq("slug", params.slug)
           .eq("status", "active")
@@ -81,7 +82,7 @@ export default function ProductDetailPage() {
           await Promise.all([
             client
               .from("product_variants")
-              .select("id, product_id, sku, label, price, stock, status, image_url, created_at, updated_at")
+              .select("id, product_id, sku, label, price, dp_price, stock, status, image_url, created_at, updated_at")
               .eq("product_id", data.id)
               .eq("status", "active")
               .order("created_at", { ascending: true }),
@@ -273,9 +274,22 @@ export default function ProductDetailPage() {
                 />
               </div>
               <section className="bg-white p-5 sm:p-7">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#b86645]">
-                  {product.category || "KSHOOCKY Select"}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#b86645]">
+                    {product.category || "KSHOOCKY Select"}
+                  </p>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
+                      product.po_status === "preorder"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {product.po_status === "preorder"
+                      ? "Pre-Order"
+                      : "Ready Stock"}
+                  </span>
+                </div>
                 <h1 className="mt-2 text-2xl font-extrabold leading-tight text-[#0F3854] sm:text-3xl">
                   {product.title}
                 </h1>
@@ -349,6 +363,24 @@ export default function ProductDetailPage() {
                         ? `Stok tersedia: ${selectedVariant.stock}`
                         : "Varian sedang habis"}
                     </p>
+                    {product.po_status === "preorder" &&
+                    selectedVariant.dp_price !== null &&
+                    selectedVariant.dp_price > 0 &&
+                    selectedVariant.dp_price < selectedVariant.price ? (
+                      <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">
+                        Tersedia opsi Down Payment (DP):{" "}
+                        <strong>{formatCurrency(selectedVariant.dp_price)}</strong>{" "}
+                        (sisa pelunasan{" "}
+                        {formatCurrency(
+                          selectedVariant.price - selectedVariant.dp_price,
+                        )}
+                        ) — dapat dipilih saat checkout.
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs font-semibold text-slate-500">
+                        Pembayaran: Full Payment
+                      </p>
+                    )}
                   </div>
                 ) : optionGroups.length > 0 ? (
                   <p className="mt-4 text-sm font-semibold text-slate-500">
