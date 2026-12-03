@@ -2421,3 +2421,29 @@ test("doku_check_status_accepts_body_digest_response_signature_and_decimal_zero_
     reconcileApplied: true,
   });
 });
+
+test("doku_begin_payment_migration_rotates_request_id_for_uncertain_attempt_without_payment_url", () => {
+  const migration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261201000000_doku_rotate_uncertain_request_id.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    migration,
+    /CREATE OR REPLACE FUNCTION public\.doku_begin_payment/i,
+  );
+  assert.match(
+    migration,
+    /v_payment\.payment_session_state\s*=\s*'uncertain'\s+AND\s+v_payment\.payment_url\s+IS\s+NULL/i,
+  );
+  assert.match(
+    migration,
+    /SET\s+gateway_request_id\s*=\s*p_request_id/i,
+  );
+  assert.match(
+    migration,
+    /GRANT EXECUTE ON FUNCTION public\.doku_begin_payment/i,
+  );
+});

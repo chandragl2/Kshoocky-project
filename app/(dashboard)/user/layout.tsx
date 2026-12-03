@@ -14,12 +14,10 @@ import {
   MapPin,
   Menu,
   Receipt,
-  RotateCcw,
   Settings,
   ShoppingBag,
   ShoppingCart,
   UserRound,
-  WalletCards,
   X,
 } from "lucide-react";
 
@@ -35,9 +33,7 @@ const workspaceLinks = [
 ];
 
 const accountLinks = [
-  { label: "Refund", href: "/user/refund", icon: RotateCcw },
   { label: "Billing", href: "/user/billing", icon: Receipt },
-  { label: "My Wallet", href: "/user/wallet", icon: WalletCards },
   { label: "My Profile", href: "/user/profile", icon: UserRound },
   { label: "Address Book", href: "/user/addresses", icon: MapPin },
   { label: "Settings", href: "/user#settings", icon: Settings },

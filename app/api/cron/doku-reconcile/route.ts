@@ -16,6 +16,13 @@ function createReconciliationClient(): DokuReconciliationClient {
       );
       return { error };
     },
+    async expireAbandoned(graceMinutes = 60) {
+      const { data, error } = await supabase.rpc(
+        "doku_expire_abandoned_pending_orders",
+        { p_grace_minutes: graceMinutes },
+      );
+      return { data, error };
+    },
     async list(limit) {
       const { data, error } = await supabase.rpc(
         "doku_list_reconciliation_candidates",

@@ -1314,6 +1314,10 @@ export interface Database {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      doku_expire_abandoned_pending_orders: {
+        Args: { p_grace_minutes?: number };
+        Returns: number;
+      };
       doku_list_webhook_incidents: {
         Args: { p_limit: number; p_offset?: number };
         Returns: {
