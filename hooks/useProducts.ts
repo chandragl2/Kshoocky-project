@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import type { Product } from "@/components/ProductCard";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { applyPrimaryProductImages } from "@/lib/product-images";
 import type { ProductStatus } from "@/lib/supabase/database";
 
 export function useProducts(status?: ProductStatus) {
@@ -65,10 +64,24 @@ export function useProducts(status?: ProductStatus) {
               });
             }
           } else {
-            mappedProducts = applyPrimaryProductImages(
-              loadedProducts,
-              imageRows ?? [],
-            );
+            const imagesByProduct = new Map<
+              string,
+              NonNullable<typeof imageRows>
+            >();
+            for (const image of imageRows ?? []) {
+              const images = imagesByProduct.get(image.product_id) ?? [];
+              images.push(image);
+              imagesByProduct.set(image.product_id, images);
+            }
+
+            mappedProducts = loadedProducts.map((product) => {
+              const images = imagesByProduct.get(product.id) ?? [];
+              const primaryImage =
+                images.find((image) => image.is_primary) ?? images[0];
+              return primaryImage
+                ? { ...product, image_url: primaryImage.image_url }
+                : product;
+            });
           }
         }
 
