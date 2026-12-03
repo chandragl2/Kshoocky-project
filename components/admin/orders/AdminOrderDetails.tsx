@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Check, Circle, CircleDot, Loader2, PackageOpen } from "lucide-react";
+import { Check, Circle, CircleDot, Loader2, PackageOpen, Truck } from "lucide-react";
 import { formatCurrency } from "@/lib/format-currency";
 import { createClient } from "@/lib/supabase/client";
 import type { Database, Json } from "@/lib/supabase/database";
@@ -56,6 +56,21 @@ type ShippingAddress = {
   postal_code?: string;
 };
 
+type Shipment = Pick<
+  Database["public"]["Tables"]["shipments"]["Row"],
+  "id" | "shipping_courier" | "tracking_number" | "current_status" | "updated_at"
+>;
+
+const COURIER_PRESETS = [
+  "JNE",
+  "J&T Express",
+  "SiCepat",
+  "AnterAja",
+  "Paxel",
+  "GoSend",
+  "GrabExpress",
+] as const;
+
 const paymentLabels: Record<string, string> = {
   pending: "Menunggu Pembayaran",
   paid: "Dibayar",
@@ -100,6 +115,10 @@ export default function AdminOrderDetails() {
   const [customerProfile, setCustomerProfile] =
     useState<CustomerProfile | null>(null);
   const [items, setItems] = useState<OrderItem[]>([]);
+  const [shipment, setShipment] = useState<Shipment | null>(null);
+  const [isShipFormOpen, setIsShipFormOpen] = useState(false);
+  const [shippingCourier, setShippingCourier] = useState("");
+  const [trackingNumber, setTrackingNumber] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -123,10 +142,11 @@ export default function AdminOrderDetails() {
         setOrder(null);
         setCustomerProfile(null);
         setItems([]);
+        setShipment(null);
         return;
       }
 
-      const [itemsResult, profileResult] = await Promise.all([
+      const [itemsResult, profileResult, shipmentResult] = await Promise.all([
         supabase
           .from("order_items")
           .select("id, product_title, quantity, unit_price, subtotal, variant_sku_snapshot, variant_label_snapshot, variant_options_snapshot")
@@ -137,12 +157,18 @@ export default function AdminOrderDetails() {
           .select("full_name, phone_number")
           .eq("id", orderData.user_id)
           .maybeSingle(),
+        supabase
+          .from("shipments")
+          .select("id, shipping_courier, tracking_number, current_status, updated_at")
+          .eq("order_id", orderData.id)
+          .maybeSingle(),
       ]);
       if (itemsResult.error) throw itemsResult.error;
 
       setOrder(orderData);
       setCustomerProfile(profileResult.error ? null : profileResult.data);
       setItems(itemsResult.data ?? []);
+      setShipment(shipmentResult.error ? null : shipmentResult.data);
     } catch {
       setLoadError(true);
     } finally {
@@ -154,10 +180,62 @@ export default function AdminOrderDetails() {
     void loadOrder();
   }, [loadOrder]);
 
+  function openShipForm() {
+    setShippingCourier(shipment?.shipping_courier ?? "");
+    setTrackingNumber(shipment?.tracking_number ?? "");
+    setError("");
+    setNotice("");
+    setIsShipFormOpen(true);
+  }
+
+  async function submitShipOrder(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!order || isSaving) return;
+
+    const trimmedCourier = shippingCourier.trim();
+    const trimmedTracking = trackingNumber.trim();
+    if (!trimmedCourier || !trimmedTracking) {
+      setError("Nama kurir dan nomor resi wajib diisi.");
+      return;
+    }
+
+    setIsSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const supabase = createClient();
+      const { error: shipError } = await supabase.rpc("admin_ship_order", {
+        p_order_id: order.id,
+        p_shipping_courier: trimmedCourier,
+        p_tracking_number: trimmedTracking,
+      });
+      if (shipError) {
+        if (shipError.code === "23505") {
+          setError("Nomor resi sudah digunakan pada pesanan lain.");
+          return;
+        }
+        throw shipError;
+      }
+
+      setIsShipFormOpen(false);
+      setNotice("Kurir, nomor resi, dan status pengiriman berhasil disimpan.");
+      await loadOrder();
+    } catch {
+      setError("Data pengiriman gagal disimpan. Pastikan pesanan sudah dibayar dan coba lagi.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function updateOrderStatus(nextStatus: OrderStatus) {
     if (!order || isSaving || nextStatus === order.order_status) return;
     if (!canTransitionOrderStatus(order.order_status, nextStatus)) {
       setError("Perubahan status tersebut tidak diizinkan.");
+      return;
+    }
+
+    if (nextStatus === "shipped") {
+      openShipForm();
       return;
     }
 
@@ -338,6 +416,98 @@ export default function AdminOrderDetails() {
                 )}
               </div>
             </div>
+
+            {isShipFormOpen && (
+              <form
+                onSubmit={(event) => void submitShipOrder(event)}
+                className="mt-5 rounded-xl border border-sky-200 bg-sky-50/60 p-4 sm:p-5"
+              >
+                <div className="flex items-center gap-2 text-sm font-extrabold text-[#0F3854]">
+                  <Truck className="h-4 w-4 text-[#3c8aba]" />
+                  Input Nama Kurir &amp; Nomor Resi Pengiriman
+                </div>
+                <p className="mt-1 text-xs text-slate-600">
+                  Isi kurir dan nomor resi lokal sebelum mengubah status pesanan menjadi Dikirim.
+                </p>
+
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {COURIER_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setShippingCourier(preset)}
+                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                        shippingCourier === preset
+                          ? "border-[#0F3854] bg-[#0F3854] text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-[#3c8aba]"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="shipping-courier"
+                      className="block text-xs font-bold text-slate-700"
+                    >
+                      Nama Kurir
+                    </label>
+                    <input
+                      id="shipping-courier"
+                      type="text"
+                      value={shippingCourier}
+                      onChange={(event) => setShippingCourier(event.target.value)}
+                      placeholder="Contoh: JNE, J&T Express, SiCepat"
+                      maxLength={100}
+                      required
+                      disabled={isSaving}
+                      className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#3c8aba]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="tracking-number"
+                      className="block text-xs font-bold text-slate-700"
+                    >
+                      Nomor Resi
+                    </label>
+                    <input
+                      id="tracking-number"
+                      type="text"
+                      value={trackingNumber}
+                      onChange={(event) => setTrackingNumber(event.target.value)}
+                      placeholder="Masukkan nomor resi pengiriman"
+                      maxLength={128}
+                      required
+                      disabled={isSaving}
+                      className="mt-1.5 min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#3c8aba]"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#0F3854] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#174e70] disabled:bg-slate-300"
+                  >
+                    {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Simpan Resi &amp; Tandai Dikirim
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => setIsShipFormOpen(false)}
+                    className="inline-flex min-h-10 items-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
 
           <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -489,6 +659,43 @@ export default function AdminOrderDetails() {
                     {formatCurrency(order.total_price)}
                   </span>
                 </div>
+              </section>
+
+              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold text-[#0F3854]">
+                    Informasi Pengiriman
+                  </h2>
+                  {order.order_status === "shipped" && (
+                    <button
+                      type="button"
+                      onClick={openShipForm}
+                      className="text-xs font-bold text-[#3c8aba] hover:underline"
+                    >
+                      Ubah Resi
+                    </button>
+                  )}
+                </div>
+                {shipment ? (
+                  <dl className="mt-3 space-y-2.5 text-sm">
+                    <div>
+                      <dt className="text-xs text-slate-500">Kurir</dt>
+                      <dd className="mt-0.5 font-bold text-slate-800">
+                        {shipment.shipping_courier || "Belum diisi"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-slate-500">Nomor Resi</dt>
+                      <dd className="mt-0.5 break-all font-bold text-slate-800">
+                        {shipment.tracking_number}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="mt-3 text-sm text-slate-500">
+                    Kurir dan nomor resi belum diinput.
+                  </p>
+                )}
               </section>
 
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

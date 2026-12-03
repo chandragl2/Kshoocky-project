@@ -110,6 +110,7 @@ function paymentStatusLabel(status?: string | null) {
     paid: "Dibayar",
     failed: "Gagal",
     refunded: "Refund",
+    expired: "Kedaluwarsa",
     UNPAID: "Belum Dibayar",
     DP: "Dibayar Sebagian",
     PAID: "Dibayar",
@@ -1332,6 +1333,15 @@ export default function AdminPage() {
                 <Icon className="h-4 w-4 shrink-0" /> {label}
               </button>
             ))}
+            <div className="my-2 border-t border-slate-100 pt-2">
+              <Link
+                href="/admin/recap"
+                onClick={() => setIsMobileNavOpen(false)}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-extrabold text-slate-500 transition hover:bg-slate-50 hover:text-[#0F3854]"
+              >
+                <ClipboardList className="h-4 w-4 shrink-0" /> Rekap Belanja
+              </Link>
+            </div>
           </nav>
         </aside>
 
