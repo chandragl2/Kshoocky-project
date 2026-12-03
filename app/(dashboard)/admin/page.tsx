@@ -318,6 +318,9 @@ export default function AdminPage() {
   const [productImageUrl, setProductImageUrl] = useState("");
   const [productStatus, setProductStatus] = useState<ProductStatus>("active");
   const [productIsFeatured, setProductIsFeatured] = useState(false);
+  const [productPoStatus, setProductPoStatus] = useState<"ready" | "preorder">(
+    "ready",
+  );
   const [isCatalog, setIsCatalog] = useState(true);
   const [hasProductVariants, setHasProductVariants] = useState(false);
   const [hasConfiguredOptionGroups, setHasConfiguredOptionGroups] = useState(false);
@@ -655,6 +658,7 @@ export default function AdminPage() {
     setProductCategory("");
     setProductImageUrl("");
     setProductStatus("active");
+    setProductPoStatus("ready");
     setProductIsFeatured(false);
     setIsCatalog(true);
     setHasProductVariants(false);
@@ -674,6 +678,7 @@ export default function AdminPage() {
     setProductCategory(product.category ?? "");
     setProductImageUrl(product.image_url ?? "");
     setProductStatus(product.status);
+    setProductPoStatus(product.po_status === "preorder" ? "preorder" : "ready");
     setProductIsFeatured(product.is_featured);
     setIsCatalog(product.is_catalog);
     setHasProductVariants(false);
@@ -1113,6 +1118,17 @@ export default function AdminPage() {
         if (hasProductVariants && !hasConfiguredOptionGroups) {
           setProductStatus("inactive");
         }
+      }
+
+      if (savedProductId) {
+        const { error: poStatusError } = await supabase.rpc(
+          "admin_set_product_po_status",
+          {
+            p_product_id: savedProductId,
+            p_po_status: productPoStatus,
+          },
+        );
+        if (poStatusError) throw poStatusError;
       }
 
       if (savedProductId && selectedProductFiles.length > 0) {
@@ -2019,6 +2035,24 @@ export default function AdminPage() {
                         </p>
                       )}
                   </section>
+                  <label className="block text-sm font-bold text-[#0F3854]">
+                    Ketersediaan Produk
+                    <select
+                      value={productPoStatus}
+                      onChange={(event) =>
+                        setProductPoStatus(
+                          event.target.value === "preorder"
+                            ? "preorder"
+                            : "ready",
+                        )
+                      }
+                      disabled={isSaving}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-[#0F3854] outline-none focus:border-[#E5B869]"
+                    >
+                      <option value="ready">Ready Stock (Wajib Full Payment)</option>
+                      <option value="preorder">Pre-Order (Bisa DP / Full Payment)</option>
+                    </select>
+                  </label>
                   <label className="flex items-center gap-2 self-end pb-2 text-sm font-bold text-[#0F3854]">
                     <input
                       type="checkbox"

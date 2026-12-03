@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Product } from "@/components/ProductCard";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { applyPrimaryProductImages } from "@/lib/product-images";
 import type { ProductStatus } from "@/lib/supabase/database";
 
 export function useProducts(status?: ProductStatus) {
@@ -25,7 +26,7 @@ export function useProducts(status?: ProductStatus) {
         const productsQuery = supabase
           .from("products")
           .select(
-            "id, title, slug, description, category, price, stock, image_url, is_catalog, status, is_featured, created_at, updated_at",
+            "id, title, slug, description, category, price, stock, image_url, is_catalog, po_status, status, is_featured, created_at, updated_at",
           )
           .eq("is_catalog", true)
           .order("created_at", { ascending: false });
@@ -64,24 +65,10 @@ export function useProducts(status?: ProductStatus) {
               });
             }
           } else {
-            const imagesByProduct = new Map<
-              string,
-              NonNullable<typeof imageRows>
-            >();
-            for (const image of imageRows ?? []) {
-              const images = imagesByProduct.get(image.product_id) ?? [];
-              images.push(image);
-              imagesByProduct.set(image.product_id, images);
-            }
-
-            mappedProducts = loadedProducts.map((product) => {
-              const images = imagesByProduct.get(product.id) ?? [];
-              const primaryImage =
-                images.find((image) => image.is_primary) ?? images[0];
-              return primaryImage
-                ? { ...product, image_url: primaryImage.image_url }
-                : product;
-            });
+            mappedProducts = applyPrimaryProductImages(
+              loadedProducts,
+              imageRows ?? [],
+            );
           }
         }
 

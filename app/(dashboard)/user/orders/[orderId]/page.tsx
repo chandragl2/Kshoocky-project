@@ -61,6 +61,7 @@ type ShippingAddress = {
 
 const paymentLabels: Record<string, string> = {
   pending: "Menunggu Pembayaran",
+  partially_paid: "DP Lunas (Menunggu Pelunasan)",
   paid: "Pembayaran Berhasil",
   failed: "Pembayaran Gagal",
   refunded: "Dana Dikembalikan",
@@ -153,7 +154,7 @@ export default function OrderResultPage() {
         const { data: orderData, error: orderError } = await supabase
           .from("orders")
           .select(
-            "id, user_id, order_number, subtotal, shipping_fee, discount, total_price, payment_status, order_status, shipping_address, notes, created_at, updated_at",
+            "id, user_id, order_number, subtotal, shipping_fee, discount, total_price, payment_status, order_status, payment_scheme, dp_amount, paid_amount, settlement_opened_at, shipping_address, notes, created_at, updated_at",
           )
           .eq("id", params.orderId)
           .eq("user_id", user.id)
@@ -166,7 +167,10 @@ export default function OrderResultPage() {
 
         let loadedPaymentDetails: PaymentDetails | null = null;
         let loadedPaymentError = "";
-        if (orderData.payment_status === "pending") {
+        if (
+          orderData.payment_status === "pending" ||
+          orderData.payment_status === "partially_paid"
+        ) {
           const {
             data: { session },
           } = await supabase.auth.getSession();
@@ -248,7 +252,13 @@ export default function OrderResultPage() {
   );
 
   useEffect(() => {
-    if (!order || displayedPaymentStatus !== "pending") return;
+    if (
+      !order ||
+      (displayedPaymentStatus !== "pending" &&
+        displayedPaymentStatus !== "partially_paid")
+    ) {
+      return;
+    }
 
     let isMounted = true;
     let isRefreshing = false;
@@ -298,6 +308,20 @@ export default function OrderResultPage() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [displayedPaymentStatus, order]);
+
+  const isDpOrder =
+    (paymentDetails?.paymentScheme ?? order?.payment_scheme) === "dp";
+  const paidAmount =
+    paymentDetails?.paidAmount ?? Number(order?.paid_amount ?? 0);
+  const remainingAmount =
+    paymentDetails?.remainingAmount ??
+    (displayedPaymentStatus === "paid"
+      ? 0
+      : Math.max(0, Number(order?.total_price ?? 0) - paidAmount));
+  const settlementOpenedAt =
+    paymentDetails?.settlementOpenedAt !== undefined
+      ? paymentDetails.settlementOpenedAt
+      : (order?.settlement_opened_at ?? null);
 
   const addressData = order
     ? parseShippingAddress(order.shipping_address)
@@ -550,6 +574,31 @@ export default function OrderResultPage() {
                   {formatCurrency(order.total_price)}
                 </span>
               </div>
+              {isDpOrder && (
+                <dl className="mt-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs">
+                  {displayedPaymentStatus === "pending" &&
+                    order.dp_amount !== null && (
+                      <div className="flex justify-between gap-2 text-slate-600">
+                        <dt>Tagihan DP (Tahap 1)</dt>
+                        <dd className="font-bold text-[#0F3854]">
+                          {formatCurrency(order.dp_amount)}
+                        </dd>
+                      </div>
+                    )}
+                  <div className="flex justify-between gap-2 text-slate-600">
+                    <dt>DP Terbayar</dt>
+                    <dd className="font-bold text-emerald-700">
+                      {formatCurrency(paidAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2 text-slate-600">
+                    <dt>Sisa Pelunasan</dt>
+                    <dd className="font-bold text-[#0F3854]">
+                      {formatCurrency(remainingAmount)}
+                    </dd>
+                  </div>
+                </dl>
+              )}
               {displayedPaymentStatus === "pending" && (
                 <>
                   {paymentDetails?.paymentExpiresAt && (
@@ -581,13 +630,58 @@ export default function OrderResultPage() {
                       {isStartingPayment
                         ? "Memuat pembayaran..."
                         : paymentDetails?.paymentUrl
-                          ? "Lanjutkan Pembayaran"
-                          : "Mulai Pembayaran"}
+                          ? isDpOrder
+                            ? "Lanjutkan Pembayaran DP"
+                            : "Lanjutkan Pembayaran"
+                          : isDpOrder
+                            ? "Bayar DP Sekarang"
+                            : "Mulai Pembayaran"}
                     </button>
                   ) : (
                     <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                       Sesi pembayaran telah mencapai batas waktu. Status akhir
                       sedang menunggu konfirmasi DOKU.
+                    </p>
+                  )}
+                </>
+              )}
+              {displayedPaymentStatus === "partially_paid" && (
+                <>
+                  {settlementOpenedAt ? (
+                    <>
+                      {paymentDetails?.paymentStatus === "pending" &&
+                        paymentDetails.paymentExpiresAt && (
+                          <p className="mt-4 text-xs text-slate-500">
+                            Batas pelunasan:{" "}
+                            {formatDate(paymentDetails.paymentExpiresAt)}
+                          </p>
+                        )}
+                      {paymentError && (
+                        <p
+                          role="alert"
+                          className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+                        >
+                          {paymentError}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void continuePayment()}
+                        disabled={isStartingPayment}
+                        className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#174e70] disabled:cursor-not-allowed disabled:bg-slate-300"
+                      >
+                        {isStartingPayment && (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        )}
+                        {isStartingPayment
+                          ? "Memuat pelunasan..."
+                          : "Lunasi Sisa Pembayaran"}
+                      </button>
+                    </>
+                  ) : (
+                    <p className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold leading-relaxed text-sky-900">
+                      DP Anda sudah diterima. Tombol pelunasan akan muncul
+                      setelah barang PO tiba di gudang Indonesia.
                     </p>
                   )}
                 </>

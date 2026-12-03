@@ -2447,3 +2447,140 @@ test("doku_begin_payment_migration_rotates_request_id_for_uncertain_attempt_with
     /GRANT EXECUTE ON FUNCTION public\.doku_begin_payment/i,
   );
 });
+
+test("doku_multi_stage_dp_and_final_settlement_migration_contracts", () => {
+  const migration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261206000000_doku_multi_stage_dp_settlement.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.match(
+    migration,
+    /CREATE OR REPLACE FUNCTION public\.admin_open_order_settlement/i,
+  );
+  assert.match(
+    migration,
+    /IF public\.is_admin\(\) IS DISTINCT FROM true THEN\s+RAISE EXCEPTION USING ERRCODE = '42501'/i,
+  );
+  assert.match(
+    migration,
+    /SET\s+settlement_opened_at\s*=\s*COALESCE\(\s*target_order\.settlement_opened_at,\s*pg_catalog\.timezone\('utc',\s*pg_catalog\.now\(\)\)\s*\)/i,
+  );
+
+  assert.match(migration, /v_payment_stage\s*:=\s*'dp'/i);
+  assert.match(migration, /v_order\.order_number\s*\|\|\s*'-DP'/i);
+  assert.match(migration, /Tagihan pelunasan belum dibuka oleh admin/i);
+  assert.match(migration, /v_payment_stage\s*:=\s*'final'/i);
+  assert.match(migration, /v_order\.order_number\s*\|\|\s*'-FINAL'/i);
+
+  const dpTransitionMatches = migration.match(
+    /SET\s+payment_status\s*=\s*'partially_paid'/gi,
+  );
+  assert.equal(
+    dpTransitionMatches?.length,
+    2,
+    "both doku_record_notification and doku_record_reconciliation must transition DP stage to partially_paid",
+  );
+
+  const finalTransitionMatches = migration.match(
+    /SET\s+payment_status\s*=\s*'paid',\s*paid_amount\s*=\s*target_order\.total_price/gi,
+  );
+  assert.equal(
+    finalTransitionMatches?.length,
+    2,
+    "both doku_record_notification and doku_record_reconciliation must transition full/final stages to paid",
+  );
+
+  assert.match(
+    migration,
+    /payment_status\s+NOT IN\s*\('paid',\s*'partially_paid'\)/i,
+  );
+  assert.match(
+    migration,
+    /payment_status\s+IN\s*\('paid',\s*'partially_paid'\)/i,
+  );
+});
+
+test("doku_payment_request_and_view_support_dp_and_final_invoice_stages", () => {
+  assert.ok(paymentRequestModule, "expected DOKU payment request builder");
+  assert.ok(paymentViewModule, "expected DOKU payment view parser");
+
+  const dpReq = paymentRequestModule.buildDokuCheckoutRequest({
+    orderNumber: "KSH-20261206-ABCDEF-DP",
+    totalPrice: 150000,
+    returnUrl: "https://shop.example/payment/return",
+    notificationUrl: "https://shop.example/api/payments/doku/notify",
+  });
+  assert.equal(dpReq.invoiceNumber, "KSH-20261206-ABCDEF-DP");
+  assert.equal(dpReq.amount, 150000);
+
+  const finalReq = paymentRequestModule.buildDokuCheckoutRequest({
+    orderNumber: "KSH-20261206-ABCDEF-FINAL",
+    totalPrice: 350000,
+    returnUrl: "https://shop.example/payment/return",
+    notificationUrl: "https://shop.example/api/payments/doku/notify",
+  });
+  assert.equal(finalReq.invoiceNumber, "KSH-20261206-ABCDEF-FINAL");
+  assert.equal(finalReq.amount, 350000);
+
+  const legacyParsed = paymentViewModule.parseDokuPaymentDetails({
+    orderPaymentStatus: "pending",
+    paymentStatus: "pending",
+    paymentSessionState: "active",
+    paymentExpiresAt: "2026-12-06T12:00:00.000Z",
+    paymentUrl: "https://sandbox.doku.com/checkout/123",
+  });
+  assert.deepEqual(legacyParsed, {
+    orderPaymentStatus: "pending",
+    paymentStatus: "pending",
+    paymentSessionState: "active",
+    paymentExpiresAt: "2026-12-06T12:00:00.000Z",
+    paymentUrl: "https://sandbox.doku.com/checkout/123",
+  });
+
+  const dpParsed = paymentViewModule.parseDokuPaymentDetails({
+    orderPaymentStatus: "partially_paid",
+    paymentStatus: "paid",
+    paymentSessionState: "completed",
+    paymentExpiresAt: null,
+    paymentUrl: null,
+    paymentScheme: "dp",
+    paymentStage: "final",
+    dpAmount: 150000,
+    paidAmount: 150000,
+    remainingAmount: 350000,
+    settlementOpenedAt: "2026-12-07T08:00:00.000Z",
+  });
+  assert.deepEqual(dpParsed, {
+    orderPaymentStatus: "partially_paid",
+    paymentStatus: "paid",
+    paymentSessionState: "completed",
+    paymentExpiresAt: null,
+    paymentUrl: null,
+    paymentScheme: "dp",
+    paymentStage: "final",
+    dpAmount: 150000,
+    paidAmount: 150000,
+    remainingAmount: 350000,
+    settlementOpenedAt: "2026-12-07T08:00:00.000Z",
+  });
+
+  const createRoute = readFileSync(
+    new URL("../app/api/payments/doku/create/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(createRoute, /\$\{order\.order_number\}-DP/);
+  assert.match(createRoute, /\$\{order\.order_number\}-FINAL/);
+  assert.match(createRoute, /Tagihan pelunasan belum dibuka oleh admin/);
+
+  const statusRoute = readFileSync(
+    new URL("../app/api/payments/doku/status/[orderId]/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(statusRoute, /order_payment_status === "partially_paid"/);
+  assert.match(statusRoute, /remainingAmount/);
+  assert.match(statusRoute, /settlementOpenedAt/);
+});

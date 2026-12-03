@@ -22,7 +22,28 @@ const checkoutErrors: Record<string, { status: number; message: string }> = {
     status: 400,
     message: "Jumlah produk tidak valid.",
   },
+  checkout_dp_not_eligible: {
+    status: 409,
+    message:
+      "Metode Down Payment (DP) hanya tersedia jika semua item adalah produk Pre-Order yang memiliki harga DP.",
+  },
+  checkout_payment_scheme_invalid: {
+    status: 400,
+    message: "Metode pembayaran tidak valid.",
+  },
 };
+
+function getPaymentScheme(value: unknown): "full" | "dp" {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "paymentScheme" in value &&
+    value.paymentScheme === "dp"
+  ) {
+    return "dp";
+  }
+  return "full";
+}
 
 function getAddressId(value: unknown) {
   if (typeof value !== "object" || value === null || !("addressId" in value)) {
@@ -102,9 +123,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const paymentScheme = getPaymentScheme(payload);
     const { data: orderId, error: checkoutError } = await supabase.rpc(
       "checkout_catalog_variant_idempotent",
-      { p_address_id: addressId, p_idempotency_key: idempotencyKey },
+      {
+        p_address_id: addressId,
+        p_idempotency_key: idempotencyKey,
+        p_payment_scheme: paymentScheme,
+      },
     );
     if (checkoutError) {
       if (process.env.NODE_ENV === "development") {

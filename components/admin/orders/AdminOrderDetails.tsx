@@ -27,6 +27,10 @@ type Order = Pick<
   | "total_price"
   | "payment_status"
   | "order_status"
+  | "payment_scheme"
+  | "dp_amount"
+  | "paid_amount"
+  | "settlement_opened_at"
   | "shipping_address"
   | "created_at"
   | "updated_at"
@@ -73,9 +77,11 @@ const COURIER_PRESETS = [
 
 const paymentLabels: Record<string, string> = {
   pending: "Menunggu Pembayaran",
+  partially_paid: "DP Lunas (Menunggu Pelunasan)",
   paid: "Dibayar",
   failed: "Gagal",
   refunded: "Refund",
+  expired: "Kedaluwarsa",
 };
 
 function isRecord(value: Json): value is { [key: string]: Json | undefined } {
@@ -121,6 +127,7 @@ export default function AdminOrderDetails() {
   const [trackingNumber, setTrackingNumber] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isOpeningSettlement, setIsOpeningSettlement] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -133,7 +140,7 @@ export default function AdminOrderDetails() {
       const { data: orderData, error: orderError } = await supabase
         .from("orders")
         .select(
-          "id, user_id, order_number, subtotal, shipping_fee, discount, total_price, payment_status, order_status, shipping_address, created_at, updated_at",
+          "id, user_id, order_number, subtotal, shipping_fee, discount, total_price, payment_status, order_status, payment_scheme, dp_amount, paid_amount, settlement_opened_at, shipping_address, created_at, updated_at",
         )
         .eq("id", params.orderId)
         .maybeSingle();
@@ -224,6 +231,40 @@ export default function AdminOrderDetails() {
       setError("Data pengiriman gagal disimpan. Pastikan pesanan sudah dibayar dan coba lagi.");
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function openOrderSettlement() {
+    if (!order || isOpeningSettlement || isSaving) return;
+    if (
+      !window.confirm(
+        `Buka tagihan pelunasan untuk pesanan ${order.order_number}? Customer akan dapat melunasi sisa pembayaran melalui DOKU.`,
+      )
+    ) {
+      return;
+    }
+
+    setIsOpeningSettlement(true);
+    setError("");
+    setNotice("");
+    try {
+      const supabase = createClient();
+      const { error: settlementError } = await supabase.rpc(
+        "admin_open_order_settlement",
+        {
+          p_order_id: order.id,
+        },
+      );
+      if (settlementError) throw settlementError;
+
+      setNotice(
+        "Tagihan pelunasan berhasil dibuka. Customer sekarang dapat melunasi sisa pembayaran.",
+      );
+      await loadOrder();
+    } catch {
+      setError("Tagihan pelunasan gagal dibuka. Silakan coba lagi.");
+    } finally {
+      setIsOpeningSettlement(false);
     }
   }
 
@@ -659,6 +700,62 @@ export default function AdminOrderDetails() {
                     {formatCurrency(order.total_price)}
                   </span>
                 </div>
+                {order.payment_scheme === "dp" && (
+                  <div className="mt-4 space-y-2.5 rounded-lg border border-amber-200 bg-amber-50/60 p-3.5 text-sm">
+                    <p className="text-xs font-extrabold uppercase tracking-wide text-amber-900">
+                      Ringkasan Down Payment (DP)
+                    </p>
+                    <dl className="space-y-1.5 text-xs">
+                      <div className="flex justify-between gap-2 text-slate-600">
+                        <dt>Total Harga Penuh</dt>
+                        <dd className="font-bold text-slate-800">
+                          {formatCurrency(order.total_price)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2 text-slate-600">
+                        <dt>DP Terbayar</dt>
+                        <dd className="font-bold text-emerald-700">
+                          {formatCurrency(order.paid_amount)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2 text-slate-600">
+                        <dt>Sisa Tagihan</dt>
+                        <dd className="font-bold text-[#0F3854]">
+                          {formatCurrency(
+                            Math.max(
+                              0,
+                              Number(order.total_price) -
+                                Number(order.paid_amount),
+                            ),
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    {order.payment_status === "partially_paid" &&
+                      !order.settlement_opened_at && (
+                        <button
+                          type="button"
+                          onClick={() => void openOrderSettlement()}
+                          disabled={isOpeningSettlement || isSaving}
+                          className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#174e70] disabled:bg-slate-300"
+                        >
+                          {isOpeningSettlement && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          )}
+                          {isOpeningSettlement
+                            ? "Membuka tagihan..."
+                            : "Buka Tagihan Pelunasan"}
+                        </button>
+                      )}
+                    {order.payment_status === "partially_paid" &&
+                      order.settlement_opened_at && (
+                        <p className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-800">
+                          Tagihan pelunasan dibuka pada{" "}
+                          {formatDate(order.settlement_opened_at)}.
+                        </p>
+                      )}
+                  </div>
+                )}
               </section>
 
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
