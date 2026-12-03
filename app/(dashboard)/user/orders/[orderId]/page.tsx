@@ -32,7 +32,7 @@ import {
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type Shipment = Pick<
   Database["public"]["Tables"]["shipments"]["Row"],
-  "id" | "tracking_number" | "current_status" | "updated_at"
+  "id" | "shipping_courier" | "tracking_number" | "current_status" | "updated_at"
 >;
 type ShipmentLog = Pick<
   Database["public"]["Tables"]["shipment_logs"]["Row"],
@@ -205,7 +205,7 @@ export default function OrderResultPage() {
 
         const { data: shipmentData, error: shipmentError } = await supabase
           .from("shipments")
-          .select("id, tracking_number, current_status, updated_at")
+          .select("id, shipping_courier, tracking_number, current_status, updated_at")
           .eq("order_id", orderData.id)
           .maybeSingle();
         if (shipmentError) throw shipmentError;
@@ -675,7 +675,13 @@ export default function OrderResultPage() {
               </p>
             ) : (
               <>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                  <div>
+                    <dt className="text-slate-500">Kurir pengiriman</dt>
+                    <dd className="mt-1 font-bold text-slate-800">
+                      {shipment.shipping_courier || "-"}
+                    </dd>
+                  </div>
                   <div>
                     <dt className="text-slate-500">Nomor resi</dt>
                     <dd className="mt-1 break-all font-bold text-slate-800">

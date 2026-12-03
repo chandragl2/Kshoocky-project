@@ -907,6 +907,7 @@ export interface Database {
         Row: {
           id: string;
           order_id: string;
+          shipping_courier: string | null;
           tracking_number: string;
           current_status: ShipmentStatus;
           created_at: string;
@@ -915,6 +916,7 @@ export interface Database {
         Insert: {
           id?: string;
           order_id: string;
+          shipping_courier?: string | null;
           tracking_number: string;
           current_status: ShipmentStatus;
           created_at?: string;
@@ -1097,6 +1099,26 @@ export interface Database {
       admin_create_shipment: {
         Args: { p_order_id: string; p_tracking_number: string };
         Returns: string;
+      };
+      admin_ship_order: {
+        Args: {
+          p_order_id: string;
+          p_shipping_courier: string;
+          p_tracking_number: string;
+        };
+        Returns: string;
+      };
+      admin_get_supplier_recap: {
+        Args: { p_order_status?: string };
+        Returns: {
+          product_title: string;
+          variant_sku_snapshot: string | null;
+          variant_label_snapshot: string | null;
+          variant_options_snapshot: Json | null;
+          total_quantity: number;
+          order_count: number;
+          order_numbers: string[];
+        }[];
       };
       admin_record_shipment_update: {
         Args: {
