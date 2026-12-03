@@ -8,6 +8,7 @@ import {
   Circle,
   CircleDot,
   Loader2,
+  MessageCircle,
   PackageOpen,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/format-currency";
@@ -89,6 +90,17 @@ function parseShippingAddress(value: Json): ShippingAddress | null {
     province: stringValue(value.province),
     postal_code: stringValue(value.postal_code),
   };
+}
+
+const DEFAULT_ADMIN_WHATSAPP = "6282161756566";
+
+function buildAdminWhatsAppUrl(orderNumber: string) {
+  const rawPhone =
+    process.env.NEXT_PUBLIC_ADMIN_WHATSAPP?.trim() || DEFAULT_ADMIN_WHATSAPP;
+  const normalizedPhone =
+    rawPhone.replace(/[^\d]/g, "") || DEFAULT_ADMIN_WHATSAPP;
+  const message = `Halo Admin Kshoocky, saya ingin bertanya mengenai pesanan saya dengan nomor order ${orderNumber}.`;
+  return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
 }
 
 function formatDate(value: string) {
@@ -580,6 +592,20 @@ export default function OrderResultPage() {
                   )}
                 </>
               )}
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <a
+                  href={buildAdminWhatsAppUrl(order.order_number)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-100"
+                >
+                  <MessageCircle
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Tanya Admin via WhatsApp
+                </a>
+              </div>
             </aside>
           </div>
 
@@ -614,16 +640,25 @@ export default function OrderResultPage() {
                       >
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
-                      <span
-                        className={`pt-1 text-sm font-semibold sm:pt-0 ${isComplete || isCurrent ? "text-[#0F3854]" : "text-slate-400"}`}
-                      >
-                        {step.label}
-                        {isCurrent && (
-                          <span className="ml-1 text-xs font-normal text-slate-500">
-                            (Saat ini)
+                      <div className="pt-1 sm:pt-0">
+                        <span
+                          className={`block text-sm font-semibold leading-snug ${isComplete || isCurrent ? "text-[#0F3854]" : "text-slate-400"}`}
+                        >
+                          {step.label}
+                          {isCurrent && (
+                            <span className="ml-1 text-xs font-normal text-slate-500">
+                              (Saat ini)
+                            </span>
+                          )}
+                        </span>
+                        {step.description && (
+                          <span
+                            className={`mt-1 block text-xs leading-relaxed ${isComplete || isCurrent ? "text-slate-500" : "text-slate-400"}`}
+                          >
+                            {step.description}
                           </span>
                         )}
-                      </span>
+                      </div>
                     </li>
                   );
                 })}
