@@ -2583,4 +2583,22 @@ test("doku_payment_request_and_view_support_dp_and_final_invoice_stages", () => 
   assert.match(statusRoute, /order_payment_status === "partially_paid"/);
   assert.match(statusRoute, /remainingAmount/);
   assert.match(statusRoute, /settlementOpenedAt/);
+
+  const greatestFixMigration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261207000000_fix_doku_dp_greatest_syntax.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    greatestFixMigration,
+    /pg_catalog\.(greatest|least|coalesce)\s*\(/i,
+  );
+  assert.equal(
+    greatestFixMigration.match(
+      /paid_amount\s*=\s*GREATEST\(target_order\.paid_amount,\s*v_payment\.amount\)/g,
+    )?.length,
+    2,
+  );
 });
