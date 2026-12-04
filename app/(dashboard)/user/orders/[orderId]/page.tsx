@@ -7,9 +7,12 @@ import {
   Check,
   Circle,
   CircleDot,
+  Copy,
+  ExternalLink,
   Loader2,
   MessageCircle,
   PackageOpen,
+  Truck,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/format-currency";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -20,6 +23,7 @@ import {
   orderTimelineProgress,
 } from "@/lib/order-status";
 import {
+  buildCourierTrackingUrl,
   shipmentStatusLabel,
 } from "@/lib/shipment-status";
 import { getDokuPaymentUrlFromResponse } from "@/lib/doku/payment-url";
@@ -127,8 +131,45 @@ export default function OrderResultPage() {
   const [paymentError, setPaymentError] = useState("");
   const [isStartingPayment, setIsStartingPayment] = useState(false);
   const startingPaymentRef = useRef(false);
+  const [copiedTracking, setCopiedTracking] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleCopyTracking(trackingNumber: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(trackingNumber);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = trackingNumber;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopiedTracking(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedTracking(false);
+      }, 2000);
+    } catch {
+      setCopiedTracking(false);
+    }
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -760,30 +801,79 @@ export default function OrderResultPage() {
             )}
           </section>
           <section className="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-            <h2 className="text-base font-extrabold text-[#0F3854]">
-              Informasi Pengiriman
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Truck
+                  className="h-4 w-4 text-[#0F3854]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-base font-extrabold text-[#0F3854]">
+                  Informasi Pengiriman
+                </h2>
+              </div>
+              {shipment?.tracking_number && (
+                <a
+                  href={buildCourierTrackingUrl(
+                    shipment.shipping_courier,
+                    shipment.tracking_number,
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0F3854] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#174e70]"
+                >
+                  Lacak Paket
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
+            </div>
             {!shipment ? (
               <p className="mt-3 text-sm text-slate-500">
                 Nomor resi dan riwayat pengiriman belum tersedia.
               </p>
             ) : (
               <>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <dl className="mt-4 grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 text-sm sm:grid-cols-3">
                   <div>
-                    <dt className="text-slate-500">Kurir pengiriman</dt>
+                    <dt className="text-xs text-slate-500">Nama Kurir</dt>
                     <dd className="mt-1 font-bold text-slate-800">
                       {shipment.shipping_courier || "-"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Nomor resi</dt>
-                    <dd className="mt-1 break-all font-bold text-slate-800">
-                      {shipment.tracking_number}
+                    <dt className="text-xs text-slate-500">Nomor Resi</dt>
+                    <dd className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="break-all font-bold text-slate-800">
+                        {shipment.tracking_number}
+                      </span>
+                      {shipment.tracking_number && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyTracking(shipment.tracking_number)
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-bold transition ${
+                            copiedTracking
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-slate-200 bg-white text-[#0F3854] hover:border-[#3c8aba] hover:bg-sky-50"
+                          }`}
+                        >
+                          {copiedTracking ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              Tersalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              Salin Resi
+                            </>
+                          )}
+                        </button>
+                      )}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Status pengiriman</dt>
+                    <dt className="text-xs text-slate-500">Status Pengiriman</dt>
                     <dd className="mt-1 font-bold text-slate-800">
                       {shipmentStatusLabel(shipment.current_status)}
                     </dd>

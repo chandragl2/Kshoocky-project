@@ -2601,4 +2601,28 @@ test("doku_payment_request_and_view_support_dp_and_final_invoice_stages", () => 
     )?.length,
     2,
   );
+
+  const settlementShippingMigration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261208000000_admin_settlement_shipping_fee.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    settlementShippingMigration,
+    /pg_catalog\.(greatest|least|coalesce)\s*\(/i,
+  );
+  assert.match(
+    settlementShippingMigration,
+    /p_shipping_fee\s+numeric\s+DEFAULT\s+0/i,
+  );
+  assert.match(
+    settlementShippingMigration,
+    /payment\.payment_stage\s*=\s*'final'/i,
+  );
+  assert.match(
+    settlementShippingMigration,
+    /SET\s+shipping_fee\s*=\s*v_shipping_fee,\s*total_price\s*=\s*v_new_total/i,
+  );
 });

@@ -127,6 +127,9 @@ export default function AdminOrderDetails() {
   const [trackingNumber, setTrackingNumber] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSettlementFormOpen, setIsSettlementFormOpen] = useState(false);
+  const [settlementShippingFeeInput, setSettlementShippingFeeInput] =
+    useState("0");
   const [isOpeningSettlement, setIsOpeningSettlement] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [error, setError] = useState("");
@@ -234,11 +237,53 @@ export default function AdminOrderDetails() {
     }
   }
 
-  async function openOrderSettlement() {
+  function openSettlementForm() {
+    const initialFee = Math.max(0, Math.trunc(Number(order?.shipping_fee ?? 0)));
+    setSettlementShippingFeeInput(String(initialFee));
+    setError("");
+    setNotice("");
+    setIsSettlementFormOpen(true);
+  }
+
+  function parseSettlementShippingFee(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return 0;
+    if (!/^\d+$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 999_999_999_999) {
+      return null;
+    }
+    return parsed;
+  }
+
+  async function openOrderSettlement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!order || isOpeningSettlement || isSaving) return;
+
+    const parsedShippingFee = parseSettlementShippingFee(
+      settlementShippingFeeInput,
+    );
+    if (parsedShippingFee === null) {
+      setError(
+        "Ongkos kirim lokal harus berupa bilangan bulat Rupiah (0 atau lebih).",
+      );
+      return;
+    }
+
+    const previewTotal =
+      Number(order.subtotal) + parsedShippingFee - Number(order.discount);
+    const previewRemaining = Math.max(
+      0,
+      previewTotal - Number(order.paid_amount),
+    );
+    if (previewRemaining <= 0) {
+      setError("Sisa pelunasan harus lebih besar dari Rp 0.");
+      return;
+    }
+
     if (
       !window.confirm(
-        `Buka tagihan pelunasan untuk pesanan ${order.order_number}? Customer akan dapat melunasi sisa pembayaran melalui DOKU.`,
+        `Buka tagihan pelunasan untuk pesanan ${order.order_number} dengan ongkir ${formatCurrency(parsedShippingFee)}? Total sisa pelunasan yang ditagihkan ke customer: ${formatCurrency(previewRemaining)}.`,
       )
     ) {
       return;
@@ -253,16 +298,20 @@ export default function AdminOrderDetails() {
         "admin_open_order_settlement",
         {
           p_order_id: order.id,
+          p_shipping_fee: parsedShippingFee,
         },
       );
       if (settlementError) throw settlementError;
 
+      setIsSettlementFormOpen(false);
       setNotice(
-        "Tagihan pelunasan berhasil dibuka. Customer sekarang dapat melunasi sisa pembayaran.",
+        "Ongkos kirim lokal tersimpan dan tagihan pelunasan berhasil dibuka.",
       );
       await loadOrder();
     } catch {
-      setError("Tagihan pelunasan gagal dibuka. Silakan coba lagi.");
+      setError(
+        "Tagihan pelunasan gagal dibuka. Pastikan belum ada sesi pembayaran pelunasan yang aktif dan coba lagi.",
+      );
     } finally {
       setIsOpeningSettlement(false);
     }
@@ -732,21 +781,108 @@ export default function AdminOrderDetails() {
                       </div>
                     </dl>
                     {order.payment_status === "partially_paid" &&
-                      !order.settlement_opened_at && (
+                      !order.settlement_opened_at &&
+                      (!isSettlementFormOpen ? (
                         <button
                           type="button"
-                          onClick={() => void openOrderSettlement()}
+                          onClick={openSettlementForm}
                           disabled={isOpeningSettlement || isSaving}
                           className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#174e70] disabled:bg-slate-300"
                         >
-                          {isOpeningSettlement && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          {isOpeningSettlement
-                            ? "Membuka tagihan..."
-                            : "Buka Tagihan Pelunasan"}
+                          Buka Tagihan Pelunasan
                         </button>
-                      )}
+                      ) : (
+                        <form
+                          onSubmit={(event) => void openOrderSettlement(event)}
+                          className="mt-2 space-y-3 rounded-lg border border-amber-300 bg-white p-3"
+                        >
+                          <div>
+                            <label
+                              htmlFor="settlement-shipping-fee"
+                              className="block text-xs font-bold text-[#0F3854]"
+                            >
+                              Ongkos Kirim Lokal (Rp)
+                            </label>
+                            <input
+                              id="settlement-shipping-fee"
+                              type="number"
+                              min={0}
+                              step={1}
+                              inputMode="numeric"
+                              value={settlementShippingFeeInput}
+                              onChange={(event) =>
+                                setSettlementShippingFeeInput(
+                                  event.target.value,
+                                )
+                              }
+                              placeholder="0"
+                              disabled={isOpeningSettlement || isSaving}
+                              className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-[#3c8aba]"
+                            />
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              Isi 0 jika gratis ongkir.
+                            </p>
+                          </div>
+                          {(() => {
+                            const parsedFee = parseSettlementShippingFee(
+                              settlementShippingFeeInput,
+                            );
+                            if (parsedFee === null) {
+                              return (
+                                <p className="text-[11px] font-semibold text-red-700">
+                                  Masukkan angka bulat Rupiah (0 atau lebih).
+                                </p>
+                              );
+                            }
+                            const previewTotal =
+                              Number(order.subtotal) +
+                              parsedFee -
+                              Number(order.discount);
+                            const previewRemaining = Math.max(
+                              0,
+                              previewTotal - Number(order.paid_amount),
+                            );
+                            return (
+                              <dl className="space-y-1 rounded-md border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                                <div className="flex justify-between gap-2 text-slate-600">
+                                  <dt>Total Pesanan Baru</dt>
+                                  <dd className="font-bold text-slate-800">
+                                    {formatCurrency(previewTotal)}
+                                  </dd>
+                                </div>
+                                <div className="flex justify-between gap-2 text-slate-600">
+                                  <dt>Sisa Pelunasan ke Customer</dt>
+                                  <dd className="font-extrabold text-[#0F3854]">
+                                    {formatCurrency(previewRemaining)}
+                                  </dd>
+                                </div>
+                              </dl>
+                            );
+                          })()}
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="submit"
+                              disabled={isOpeningSettlement || isSaving}
+                              className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0F3854] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#174e70] disabled:bg-slate-300"
+                            >
+                              {isOpeningSettlement && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              {isOpeningSettlement
+                                ? "Menyimpan..."
+                                : "Simpan & Buka Pelunasan"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isOpeningSettlement || isSaving}
+                              onClick={() => setIsSettlementFormOpen(false)}
+                              className="inline-flex min-h-9 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </form>
+                      ))}
                     {order.payment_status === "partially_paid" &&
                       order.settlement_opened_at && (
                         <p className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-800">

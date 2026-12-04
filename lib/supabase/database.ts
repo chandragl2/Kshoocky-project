@@ -1111,7 +1111,7 @@ export interface Database {
         Returns: undefined;
       };
       admin_open_order_settlement: {
-        Args: { p_order_id: string };
+        Args: { p_order_id: string; p_shipping_fee?: number };
         Returns: string;
       };
       admin_create_shipment: {
