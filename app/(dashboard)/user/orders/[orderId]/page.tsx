@@ -597,9 +597,13 @@ export default function OrderResultPage() {
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3 text-slate-600">
-                  <dt>Shipping</dt>
+                  <dt>Ongkir</dt>
                   <dd className="font-semibold text-slate-800">
-                    {formatCurrency(order.shipping_fee)}
+                    {!isDpOrder &&
+                    displayedPaymentStatus === "pending" &&
+                    !settlementOpenedAt
+                      ? "Menunggu input admin"
+                      : formatCurrency(order.shipping_fee)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3 text-slate-600">
@@ -642,47 +646,58 @@ export default function OrderResultPage() {
               )}
               {displayedPaymentStatus === "pending" && (
                 <>
-                  {paymentDetails?.paymentExpiresAt && (
-                    <p className="mt-4 text-xs text-slate-500">
-                      Batas pembayaran:{" "}
-                      {formatDate(paymentDetails.paymentExpiresAt)}
+                  {!isDpOrder && !settlementOpenedAt ? (
+                    <p className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold leading-relaxed text-sky-900">
+                      Pesanan Anda sudah diterima dan sedang menunggu admin
+                      menghitung ongkos kirim lokal. Tombol pembayaran akan
+                      muncul setelah ongkos kirim ditambahkan.
                     </p>
-                  )}
-                  {paymentError && (
-                    <p
-                      role="alert"
-                      className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
-                    >
-                      {paymentError}
-                    </p>
-                  )}
-                  {displayedPaymentStatus === "pending" &&
-                  (!paymentDetails?.paymentExpiresAt ||
-                    Date.parse(paymentDetails.paymentExpiresAt) > Date.now()) ? (
-                    <button
-                      type="button"
-                      onClick={() => void continuePayment()}
-                      disabled={isStartingPayment}
-                      className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#174e70] disabled:cursor-not-allowed disabled:bg-slate-300"
-                    >
-                      {isStartingPayment && (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      )}
-                      {isStartingPayment
-                        ? "Memuat pembayaran..."
-                        : paymentDetails?.paymentUrl
-                          ? isDpOrder
-                            ? "Lanjutkan Pembayaran DP"
-                            : "Lanjutkan Pembayaran"
-                          : isDpOrder
-                            ? "Bayar DP Sekarang"
-                            : "Mulai Pembayaran"}
-                    </button>
                   ) : (
-                    <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                      Sesi pembayaran telah mencapai batas waktu. Status akhir
-                      sedang menunggu konfirmasi DOKU.
-                    </p>
+                    <>
+                      {paymentDetails?.paymentExpiresAt && (
+                        <p className="mt-4 text-xs text-slate-500">
+                          Batas pembayaran:{" "}
+                          {formatDate(paymentDetails.paymentExpiresAt)}
+                        </p>
+                      )}
+                      {paymentError && (
+                        <p
+                          role="alert"
+                          className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+                        >
+                          {paymentError}
+                        </p>
+                      )}
+                      {displayedPaymentStatus === "pending" &&
+                      (!paymentDetails?.paymentExpiresAt ||
+                        Date.parse(paymentDetails.paymentExpiresAt) >
+                          Date.now()) ? (
+                        <button
+                          type="button"
+                          onClick={() => void continuePayment()}
+                          disabled={isStartingPayment}
+                          className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#174e70] disabled:cursor-not-allowed disabled:bg-slate-300"
+                        >
+                          {isStartingPayment && (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          )}
+                          {isStartingPayment
+                            ? "Memuat pembayaran..."
+                            : paymentDetails?.paymentUrl
+                              ? isDpOrder
+                                ? "Lanjutkan Pembayaran DP"
+                                : "Lanjutkan Pembayaran"
+                              : isDpOrder
+                                ? "Bayar DP Sekarang"
+                                : "Lanjutkan Pembayaran"}
+                        </button>
+                      ) : (
+                        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                          Sesi pembayaran telah mencapai batas waktu. Status
+                          akhir sedang menunggu konfirmasi DOKU.
+                        </p>
+                      )}
+                    </>
                   )}
                 </>
               )}

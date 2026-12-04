@@ -20,6 +20,8 @@ type Order = Pick<
   | "created_at"
   | "payment_status"
   | "order_status"
+  | "payment_scheme"
+  | "settlement_opened_at"
   | "total_price"
 >;
 type OrderFilter = "all" | OrderStatus;
@@ -34,9 +36,11 @@ const filters: { id: OrderFilter; label: string }[] = [
 
 const paymentLabels: Record<string, string> = {
   pending: "Menunggu Pembayaran",
+  partially_paid: "DP Lunas (Menunggu Pelunasan)",
   paid: "Pembayaran Berhasil",
   failed: "Pembayaran Gagal",
   refunded: "Dana Dikembalikan",
+  expired: "Pembayaran Kedaluwarsa",
 };
 
 function formatDate(value: string) {
@@ -96,7 +100,7 @@ export default function CustomerOrders() {
       const { data, error } = await supabase
         .from("orders")
         .select(
-          "id, order_number, created_at, payment_status, order_status, total_price",
+          "id, order_number, created_at, payment_status, order_status, payment_scheme, settlement_opened_at, total_price",
         )
         .eq("user_id", user.id)
         .order("created_at", { ascending: false });
@@ -210,8 +214,12 @@ export default function CustomerOrders() {
                         <span
                           className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(order.payment_status)}`}
                         >
-                          {paymentLabels[order.payment_status] ??
-                            order.payment_status}
+                          {order.payment_scheme === "full" &&
+                          order.payment_status === "pending" &&
+                          !order.settlement_opened_at
+                            ? "Menunggu Ongkir Admin"
+                            : (paymentLabels[order.payment_status] ??
+                              order.payment_status)}
                         </span>
                         <span
                           className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(order.order_status)}`}

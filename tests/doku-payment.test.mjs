@@ -2625,4 +2625,32 @@ test("doku_payment_request_and_view_support_dp_and_final_invoice_stages", () => 
     settlementShippingMigration,
     /SET\s+shipping_fee\s*=\s*v_shipping_fee,\s*total_price\s*=\s*v_new_total/i,
   );
+
+  const fullShippingMigration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261209000000_full_payment_manual_shipping_fee.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    fullShippingMigration,
+    /pg_catalog\.(greatest|least|coalesce)\s*\(/i,
+  );
+  assert.match(
+    fullShippingMigration,
+    /v_order\.payment_scheme\s*=\s*'full'[\s\S]*?v_active_stage\s*:=\s*'full'/i,
+  );
+  assert.match(
+    fullShippingMigration,
+    /Admin belum menginput ongkos kirim lokal untuk pesanan ini/i,
+  );
+  assert.match(
+    fullShippingMigration,
+    /target_order\.payment_scheme\s*=\s*'full'\s+AND\s+target_order\.settlement_opened_at\s+IS\s+NOT\s+NULL/i,
+  );
+  assert.match(
+    createRoute,
+    /Admin belum menginput ongkos kirim lokal untuk pesanan ini/,
+  );
 });
