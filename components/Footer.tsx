@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { SITE_CONTACT } from "@/lib/site-config";
 
 export default function Footer() {
   return (
@@ -14,19 +15,21 @@ export default function Footer() {
             className="h-10 w-auto object-contain mb-4"
           />
           <p className="text-[#1F1F2B]/70 text-sm mb-4">
-            Jastip & Forwarding Korea Terpercaya untuk K-POP & Lifestyle.
+            Jastip &amp; Forwarding Korea Terpercaya untuk K-POP &amp; Lifestyle.
           </p>
-          <div className="flex gap-4">
-            {/* Social Icons Placeholder */}
-            <div className="w-8 h-8 rounded-full bg-[#F4A6B8]/20 text-[#C92A4B] flex items-center justify-center">
-              IG
-            </div>
-            <div className="w-8 h-8 rounded-full bg-[#F4A6B8]/20 text-[#C92A4B] flex items-center justify-center">
-              TW
-            </div>
-            <div className="w-8 h-8 rounded-full bg-[#F4A6B8]/20 text-[#C92A4B] flex items-center justify-center">
-              TT
-            </div>
+          <div className="flex gap-3">
+            {SITE_CONTACT.socials.map((social) => (
+              <a
+                key={social.code}
+                href={social.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={social.label}
+                className="w-8 h-8 rounded-full bg-[#F4A6B8]/20 text-[#C92A4B] text-xs font-bold flex items-center justify-center transition hover:bg-[#C92A4B] hover:text-white"
+              >
+                {social.code}
+              </a>
+            ))}
           </div>
         </div>
 
@@ -35,7 +38,7 @@ export default function Footer() {
           <ul className="space-y-2 text-sm text-[#1F1F2B]/70">
             <li>
               <Link
-                href="#jastip"
+                href="/layanan#jastip"
                 className="hover:text-[#C92A4B] transition-colors"
               >
                 Jastip Korea
@@ -43,7 +46,7 @@ export default function Footer() {
             </li>
             <li>
               <Link
-                href="#warehouse"
+                href="/layanan#warehouse"
                 className="hover:text-[#C92A4B] transition-colors"
               >
                 Gudang/Warehouse Seoul
@@ -51,7 +54,7 @@ export default function Footer() {
             </li>
             <li>
               <Link
-                href="#forwarding"
+                href="/layanan#forwarding"
                 className="hover:text-[#C92A4B] transition-colors"
               >
                 Forwarding Korea - ID
@@ -61,11 +64,11 @@ export default function Footer() {
         </div>
 
         <div>
-          <h3 className="text-[#C92A4B] font-bold mb-4">Bantuan & Dukungan</h3>
+          <h3 className="text-[#C92A4B] font-bold mb-4">Bantuan &amp; Dukungan</h3>
           <ul className="space-y-2 text-sm text-[#1F1F2B]/70">
             <li>
               <Link
-                href="#cara-kerja"
+                href="/cara-kerja"
                 className="hover:text-[#C92A4B] transition-colors"
               >
                 Cara Kerja
@@ -73,23 +76,23 @@ export default function Footer() {
             </li>
             <li>
               <Link
-                href="#syarat"
+                href="/terms"
                 className="hover:text-[#C92A4B] transition-colors"
               >
-                Syarat & Ketentuan
+                Syarat &amp; Ketentuan
               </Link>
             </li>
             <li>
               <Link
-                href="#faq"
+                href="/faq"
                 className="hover:text-[#C92A4B] transition-colors"
               >
-                FAQ & Tanya Jawab
+                FAQ &amp; Tanya Jawab
               </Link>
             </li>
             <li>
               <Link
-                href="#kebijakan"
+                href="/privacy"
                 className="hover:text-[#C92A4B] transition-colors"
               >
                 Kebijakan Privasi
@@ -102,16 +105,34 @@ export default function Footer() {
           <h3 className="text-[#C92A4B] font-bold mb-4">Hubungi Kami</h3>
           <ul className="space-y-2 text-sm text-[#1F1F2B]/70">
             <li className="flex items-start gap-2">
-              <span className="text-[#C92A4B]">📍</span>
-              <span>Seoul, Korea Selatan & Bandung, Indonesia</span>
+              <span className="text-[#C92A4B]" aria-hidden="true">
+                📍
+              </span>
+              <span>{SITE_CONTACT.location}</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-[#F4A6B8]">✉️</span>
-              <span>hello@kshoocky.id</span>
+              <span className="text-[#F4A6B8]" aria-hidden="true">
+                ✉️
+              </span>
+              <a
+                href={`mailto:${SITE_CONTACT.email}`}
+                className="hover:text-[#C92A4B] transition-colors"
+              >
+                {SITE_CONTACT.email}
+              </a>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-[#C92A4B]">📱</span>
-              <span>+62 812 3456 7890</span>
+              <span className="text-[#C92A4B]" aria-hidden="true">
+                📱
+              </span>
+              <a
+                href={SITE_CONTACT.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#C92A4B] transition-colors"
+              >
+                {SITE_CONTACT.whatsappDisplay}
+              </a>
             </li>
           </ul>
         </div>
@@ -121,13 +142,13 @@ export default function Footer() {
         <p>© 2026 KSHOOCKY. All rights reserved.</p>
         <div className="flex gap-4 mt-4 md:mt-0">
           <Link
-            href="#syarat"
+            href="/terms"
             className="hover:text-[#C92A4B] transition-colors"
           >
-            Syarat Kebijakan
+            Syarat &amp; Ketentuan
           </Link>
           <Link
-            href="#privasi"
+            href="/privacy"
             className="hover:text-[#C92A4B] transition-colors"
           >
             Kebijakan Privasi

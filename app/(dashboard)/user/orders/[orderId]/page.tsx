@@ -26,6 +26,7 @@ import {
   buildCourierTrackingUrl,
   shipmentStatusLabel,
 } from "@/lib/shipment-status";
+import { buildWhatsAppUrl } from "@/lib/site-config";
 import { getDokuPaymentUrlFromResponse } from "@/lib/doku/payment-url";
 import {
   parseDokuPaymentDetails,
@@ -102,15 +103,10 @@ function parseShippingAddress(value: Json): ShippingAddress | null {
   };
 }
 
-const DEFAULT_ADMIN_WHATSAPP = "6282161756566";
-
 function buildAdminWhatsAppUrl(orderNumber: string) {
-  const rawPhone =
-    process.env.NEXT_PUBLIC_ADMIN_WHATSAPP?.trim() || DEFAULT_ADMIN_WHATSAPP;
-  const normalizedPhone =
-    rawPhone.replace(/[^\d]/g, "") || DEFAULT_ADMIN_WHATSAPP;
-  const message = `Halo Admin Kshoocky, saya ingin bertanya mengenai pesanan saya dengan nomor order ${orderNumber}.`;
-  return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
+  return buildWhatsAppUrl(
+    `Halo Admin Kshoocky, saya ingin bertanya mengenai pesanan saya dengan nomor order ${orderNumber}.`,
+  );
 }
 
 function formatDate(value: string) {

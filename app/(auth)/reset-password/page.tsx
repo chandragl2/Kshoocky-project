@@ -272,12 +272,12 @@ export default function ResetPasswordPage() {
 
       <div className="flex gap-6 mt-8 text-xs text-gray-400">
         <Link
-          href="#kebijakan"
+          href="/privacy"
           className="hover:text-gray-600 transition-colors"
         >
           Kebijakan Privasi
         </Link>
-        <Link href="#syarat" className="hover:text-gray-600 transition-colors">
+        <Link href="/terms" className="hover:text-gray-600 transition-colors">
           Syarat &amp; Ketentuan
         </Link>
         <span>© 2026 KSHOOCKY</span>

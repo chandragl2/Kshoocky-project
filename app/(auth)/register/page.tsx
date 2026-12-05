@@ -467,14 +467,14 @@ export default function RegisterPage() {
               <span>
                 Saya menyetujui{" "}
                 <Link
-                  href="#syarat"
+                  href="/terms"
                   className="text-[#3C7B9E] font-semibold hover:underline"
                 >
                   Syarat &amp; Ketentuan
                 </Link>{" "}
                 dan{" "}
                 <Link
-                  href="#kebijakan"
+                  href="/privacy"
                   className="text-[#3C7B9E] font-semibold hover:underline"
                 >
                   Kebijakan Privasi
@@ -524,12 +524,12 @@ export default function RegisterPage() {
       {/* Footer Links */}
       <div className="flex gap-6 mt-8 text-xs text-gray-400">
         <Link
-          href="#kebijakan"
+          href="/privacy"
           className="hover:text-gray-600 transition-colors"
         >
           Kebijakan Privasi
         </Link>
-        <Link href="#syarat" className="hover:text-gray-600 transition-colors">
+        <Link href="/terms" className="hover:text-gray-600 transition-colors">
           Syarat &amp; Ketentuan
         </Link>
         <span>© 2026 KSHOOCKY</span>
