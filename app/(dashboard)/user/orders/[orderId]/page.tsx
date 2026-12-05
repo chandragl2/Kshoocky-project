@@ -354,17 +354,27 @@ export default function OrderResultPage() {
 
   const isDpOrder =
     (paymentDetails?.paymentScheme ?? order?.payment_scheme) === "dp";
-  const displayedShippingFee =
-    paymentDetails?.shippingFee ?? Number(order?.shipping_fee ?? 0);
-  const displayedTotalPrice =
-    paymentDetails?.totalPrice ?? Number(order?.total_price ?? 0);
+  const isPaymentDetailsStale = Boolean(
+    order?.settlement_opened_at &&
+      paymentDetails &&
+      !paymentDetails.settlementOpenedAt,
+  );
+  const displayedShippingFee = isPaymentDetailsStale
+    ? Number(order?.shipping_fee ?? 0)
+    : (paymentDetails?.shippingFee ?? Number(order?.shipping_fee ?? 0));
+  const displayedTotalPrice = isPaymentDetailsStale
+    ? Number(order?.total_price ?? 0)
+    : (paymentDetails?.totalPrice ?? Number(order?.total_price ?? 0));
   const paidAmount =
     paymentDetails?.paidAmount ?? Number(order?.paid_amount ?? 0);
-  const remainingAmount =
-    paymentDetails?.remainingAmount ??
-    (displayedPaymentStatus === "paid"
+  const remainingAmount = isPaymentDetailsStale
+    ? displayedPaymentStatus === "paid"
       ? 0
-      : Math.max(0, displayedTotalPrice - paidAmount));
+      : Math.max(0, displayedTotalPrice - paidAmount)
+    : (paymentDetails?.remainingAmount ??
+      (displayedPaymentStatus === "paid"
+        ? 0
+        : Math.max(0, displayedTotalPrice - paidAmount)));
   const settlementOpenedAt =
     paymentDetails?.settlementOpenedAt ?? order?.settlement_opened_at ?? null;
 

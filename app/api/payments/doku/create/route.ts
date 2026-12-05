@@ -15,6 +15,8 @@ import {
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export const dynamic = "force-dynamic";
+
 function getAccessToken(request: NextRequest) {
   return request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
 }
@@ -99,7 +101,7 @@ export async function POST(request: NextRequest) {
   const { data: order, error: orderError } = await serviceSupabase
     .from("orders")
     .select(
-      "id, order_number, total_price, payment_status, order_status, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
+      "id, order_number, shipping_fee, total_price, payment_status, order_status, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
     )
     .eq("id", orderId)
     .eq("user_id", user.id)

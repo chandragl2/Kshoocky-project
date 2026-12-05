@@ -2,6 +2,9 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./database";
 
+const noStoreFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, cache: "no-store" });
+
 function getSupabaseUrl() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url) throw new Error("Supabase server URL is not configured.");
@@ -20,6 +23,7 @@ export function createAuthenticatedSupabaseClient(accessToken: string) {
       detectSessionInUrl: false,
     },
     global: {
+      fetch: noStoreFetch,
       headers: { Authorization: `Bearer ${accessToken}` },
     },
   });
@@ -35,6 +39,9 @@ export function createServiceRoleSupabaseClient() {
       autoRefreshToken: false,
       persistSession: false,
       detectSessionInUrl: false,
+    },
+    global: {
+      fetch: noStoreFetch,
     },
   });
 }
