@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Product } from "@/components/ProductCard";
+import { resolveStorageImageUrl } from "@/lib/storage-image";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/database";
 
@@ -103,10 +104,9 @@ export function usePreorderData() {
               .order("sort_order", { ascending: true }),
             supabase
               .from("product_variants")
-              .select("product_id, price, dp_price")
+              .select("product_id, price, dp_price, image_url")
               .in("product_id", productIds)
-              .eq("status", "active")
-              .not("dp_price", "is", null),
+              .eq("status", "active"),
           ]);
 
           const imagesByProduct = new Map<
@@ -129,6 +129,7 @@ export function usePreorderData() {
           }
 
           const minDpByProduct = new Map<string, number>();
+          const variantImageByProduct = new Map<string, string>();
           if (!variantsResult.error) {
             for (const variant of variantsResult.data ?? []) {
               if (
@@ -141,6 +142,15 @@ export function usePreorderData() {
                   minDpByProduct.set(variant.product_id, variant.dp_price);
                 }
               }
+              if (
+                variant.image_url &&
+                !variantImageByProduct.has(variant.product_id)
+              ) {
+                variantImageByProduct.set(
+                  variant.product_id,
+                  variant.image_url,
+                );
+              }
             }
           }
 
@@ -148,13 +158,24 @@ export function usePreorderData() {
             const images = imagesByProduct.get(item.product.id) ?? [];
             const primaryImage =
               images.find((image) => image.is_primary) ?? images[0];
+            const resolvedImageUrl =
+              resolveStorageImageUrl(
+                primaryImage?.image_url,
+                "product-images",
+              ) ??
+              resolveStorageImageUrl(
+                item.product.image_url,
+                "product-images",
+              ) ??
+              resolveStorageImageUrl(
+                variantImageByProduct.get(item.product.id),
+                "product-images",
+              );
             return {
               ...item,
               product: {
                 ...item.product,
-                image_url: primaryImage
-                  ? primaryImage.image_url
-                  : item.product.image_url,
+                image_url: resolvedImageUrl,
                 min_dp_price: minDpByProduct.get(item.product.id) ?? null,
               },
             };
@@ -162,7 +183,15 @@ export function usePreorderData() {
         }
       }
 
-      setEvents(activeEvents ?? []);
+      setEvents(
+        (activeEvents ?? []).map((event) => ({
+          ...event,
+          cover_image_url: resolveStorageImageUrl(
+            event.cover_image_url,
+            "preorder-images",
+          ),
+        })),
+      );
       setEventProducts(mappedEventProducts);
     } catch (error) {
       if (process.env.NODE_ENV === "development") {
