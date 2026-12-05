@@ -321,6 +321,9 @@ export default function AdminPage() {
   const [productPoStatus, setProductPoStatus] = useState<"ready" | "preorder">(
     "ready",
   );
+  const [productPoFilter, setProductPoFilter] = useState<
+    "all" | "preorder" | "ready"
+  >("all");
   const [isCatalog, setIsCatalog] = useState(true);
   const [hasProductVariants, setHasProductVariants] = useState(false);
   const [hasConfiguredOptionGroups, setHasConfiguredOptionGroups] = useState(false);
@@ -2052,6 +2055,11 @@ export default function AdminPage() {
                       <option value="ready">Ready Stock (Wajib Full Payment)</option>
                       <option value="preorder">Pre-Order (Bisa DP / Full Payment)</option>
                     </select>
+                    <p className="mt-1.5 text-[11px] font-normal leading-relaxed text-slate-500">
+                      {productPoStatus === "preorder"
+                        ? "Customer dapat memilih DP (bila harga DP diisi di varian) atau Full Payment. Ongkir lokal diinput admin saat membuka tagihan."
+                        : "Wajib Full Payment (opsi DP otomatis disembunyikan). Ongkir lokal diinput admin sebelum customer membayar."}
+                    </p>
                   </label>
                   <label className="flex items-center gap-2 self-end pb-2 text-sm font-bold text-[#0F3854]">
                     <input
@@ -2097,95 +2105,146 @@ export default function AdminPage() {
                 </form>
               </SectionCard>
               <SectionCard
-                title="Daftar Produk PO"
+                title="Daftar Produk Katalog"
                 description={`${products.length} produk di katalog saat ini.`}
               >
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  {products.map((product) => (
-                    <article
-                      key={product.id}
-                      className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                <div className="mb-4 flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: "all", label: "Semua" },
+                      { id: "preorder", label: "Pre-Order" },
+                      { id: "ready", label: "Ready Stock" },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={productPoFilter === option.id}
+                      onClick={() => setProductPoFilter(option.id)}
+                      className={`min-h-9 rounded-lg border px-3.5 py-1.5 text-xs font-extrabold transition ${
+                        productPoFilter === option.id
+                          ? option.id === "preorder"
+                            ? "border-amber-500 bg-amber-500 text-slate-950"
+                            : option.id === "ready"
+                              ? "border-emerald-600 bg-emerald-600 text-white"
+                              : "border-[#0F3854] bg-[#0F3854] text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                      }`}
                     >
-                      <div
-                        role="img"
-                        aria-label={product.title}
-                        className="flex aspect-[4/3] items-center justify-center bg-[#0F3854] bg-cover bg-center"
-                        style={
-                          mainProductImage(product)
-                            ? {
-                                backgroundImage: `url(${mainProductImage(product)})`,
-                              }
-                            : undefined
-                        }
-                      >
-                        {!mainProductImage(product) && (
-                          <Package className="h-12 w-12 text-[#E5B869]" />
-                        )}
-                      </div>
-                      <div className="p-4">
-                        <p className="text-xs font-bold uppercase tracking-wider text-[#E5B869]">
-                          {product.category || "Tanpa kategori"}
-                        </p>
-                        <h3 className="mt-1 min-h-10 font-extrabold text-[#0F3854]">
-                          {product.title}
-                        </h3>
-                        <p className="mt-2 font-bold text-slate-700">
-                          {formatCurrency(product.price)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Stock: {product.stock}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Featured: {product.is_featured ? "Ya" : "Tidak"}
-                        </p>
-                        <div className="mt-4">
-                          <Select
-                            ariaLabel={`Status ${product.title}`}
-                            value={product.status}
-                            disabled={isSaving || busyProductId === product.id}
-                            onChange={(value) =>
-                              void updateProductStatus(
-                                product.id,
-                                value as ProductStatus,
-                              )
-                            }
-                          >
-                            {productStatuses.map((status) => (
-                              <option key={status} value={status}>
-                                {statusLabel(status)}
-                              </option>
-                            ))}
-                          </Select>
-                        </div>
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => startProductEdit(product)}
-                            disabled={isSaving || busyProductId !== null}
-                            className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-[#0F3854] transition hover:bg-slate-50 disabled:opacity-50"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void deleteProduct(product)}
-                            disabled={isSaving || busyProductId !== null}
-                            className="flex-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
-                          >
-                            {busyProductId === product.id
-                              ? "Memproses..."
-                              : "Hapus"}
-                          </button>
-                        </div>
-                      </div>
-                    </article>
+                      {option.label}
+                    </button>
                   ))}
                 </div>
-                {!isLoading && !products.length && (
-                  <p className="py-8 text-center text-sm text-slate-500">
-                    Belum ada produk PO.
-                  </p>
-                )}
+                {(() => {
+                  const visibleProducts = products.filter((product) =>
+                    productPoFilter === "all"
+                      ? true
+                      : productPoFilter === "preorder"
+                        ? product.po_status === "preorder"
+                        : product.po_status !== "preorder",
+                  );
+                  if (!isLoading && visibleProducts.length === 0) {
+                    return (
+                      <p className="py-8 text-center text-sm text-slate-500">
+                        Belum ada produk untuk filter ini.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                      {visibleProducts.map((product) => (
+                        <article
+                          key={product.id}
+                          className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                        >
+                          <div
+                            role="img"
+                            aria-label={product.title}
+                            className="relative flex aspect-[4/3] items-center justify-center bg-[#0F3854] bg-cover bg-center"
+                            style={
+                              mainProductImage(product)
+                                ? {
+                                    backgroundImage: `url(${mainProductImage(product)})`,
+                                  }
+                                : undefined
+                            }
+                          >
+                            <span
+                              className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shadow-sm ${
+                                product.po_status === "preorder"
+                                  ? "border-amber-300 bg-amber-100 text-amber-900"
+                                  : "border-emerald-300 bg-emerald-100 text-emerald-900"
+                              }`}
+                            >
+                              {product.po_status === "preorder"
+                                ? "Pre-Order"
+                                : "Ready Stock"}
+                            </span>
+                            {!mainProductImage(product) && (
+                              <Package className="h-12 w-12 text-[#E5B869]" />
+                            )}
+                          </div>
+                          <div className="p-4">
+                            <p className="text-xs font-bold uppercase tracking-wider text-[#E5B869]">
+                              {product.category || "Tanpa kategori"}
+                            </p>
+                            <h3 className="mt-1 min-h-10 font-extrabold text-[#0F3854]">
+                              {product.title}
+                            </h3>
+                            <p className="mt-2 font-bold text-slate-700">
+                              {formatCurrency(product.price)}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              Stock: {product.stock}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              Featured: {product.is_featured ? "Ya" : "Tidak"}
+                            </p>
+                            <div className="mt-4">
+                              <Select
+                                ariaLabel={`Status ${product.title}`}
+                                value={product.status}
+                                disabled={isSaving || busyProductId === product.id}
+                                onChange={(value) =>
+                                  void updateProductStatus(
+                                    product.id,
+                                    value as ProductStatus,
+                                  )
+                                }
+                              >
+                                {productStatuses.map((status) => (
+                                  <option key={status} value={status}>
+                                    {statusLabel(status)}
+                                  </option>
+                                ))}
+                              </Select>
+                            </div>
+                            <div className="mt-3 flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startProductEdit(product)}
+                                disabled={isSaving || busyProductId !== null}
+                                className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-[#0F3854] transition hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void deleteProduct(product)}
+                                disabled={isSaving || busyProductId !== null}
+                                className="flex-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                              >
+                                {busyProductId === product.id
+                                  ? "Memproses..."
+                                  : "Hapus"}
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  );
+                })()}
               </SectionCard>
             </div>
           ))}

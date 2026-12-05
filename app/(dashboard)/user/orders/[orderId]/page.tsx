@@ -52,7 +52,12 @@ type OrderItem = Pick<
   | "variant_sku_snapshot"
   | "variant_label_snapshot"
   | "variant_options_snapshot"
->;
+> & {
+  products?: Pick<
+    Database["public"]["Tables"]["products"]["Row"],
+    "po_status"
+  > | null;
+};
 type ShippingAddress = {
   label?: string;
   recipient_name?: string;
@@ -244,7 +249,9 @@ export default function OrderResultPage() {
 
         const { data: itemData, error: itemsError } = await supabase
           .from("order_items")
-          .select("id, product_title, quantity, unit_price, subtotal, variant_sku_snapshot, variant_label_snapshot, variant_options_snapshot")
+          .select(
+            "id, product_title, quantity, unit_price, subtotal, variant_sku_snapshot, variant_label_snapshot, variant_options_snapshot, products(po_status)",
+          )
           .eq("order_id", orderData.id)
           .order("created_at", { ascending: true });
         if (itemsError) throw itemsError;
@@ -489,9 +496,27 @@ export default function OrderResultPage() {
             ← Kembali ke Pesanan
           </Link>
           <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#b86645]">
-              Detail Pesanan
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#b86645]">
+                Detail Pesanan
+              </p>
+              {(() => {
+                const isPreorderOrder =
+                  isDpOrder ||
+                  items.some((item) => item.products?.po_status === "preorder");
+                return (
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
+                      isPreorderOrder
+                        ? "border-amber-300 bg-amber-100 text-amber-800"
+                        : "border-emerald-300 bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {isPreorderOrder ? "Pre-Order" : "Ready Stock"}
+                  </span>
+                );
+              })()}
+            </div>
             <h1 className="mt-2 break-words text-2xl font-extrabold text-[#0F3854] sm:text-3xl">
               {order.order_number}
             </h1>
@@ -533,9 +558,24 @@ export default function OrderResultPage() {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <h3 className="break-words text-sm font-bold text-slate-800">
-                            {item.product_title}
-                          </h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="break-words text-sm font-bold text-slate-800">
+                              {item.product_title}
+                            </h3>
+                            {item.products?.po_status && (
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                                  item.products.po_status === "preorder"
+                                    ? "border-amber-300 bg-amber-100 text-amber-800"
+                                    : "border-emerald-300 bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {item.products.po_status === "preorder"
+                                  ? "Pre-Order"
+                                  : "Ready Stock"}
+                              </span>
+                            )}
+                          </div>
                           {item.variant_label_snapshot && item.variant_label_snapshot !== "Default" && (
                             <p className="mt-1 text-xs font-semibold text-slate-600">
                               Varian: {item.variant_label_snapshot}

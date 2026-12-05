@@ -497,10 +497,10 @@ export default function CheckoutPage() {
                           </h3>
                           {product && (
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                                 product.po_status === "preorder"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-emerald-100 text-emerald-800"
+                                  ? "border-amber-300 bg-amber-100 text-amber-800"
+                                  : "border-emerald-300 bg-emerald-100 text-emerald-800"
                               }`}
                             >
                               {product.po_status === "preorder"

@@ -279,10 +279,10 @@ export default function ProductDetailPage() {
                     {product.category || "KSHOOCKY Select"}
                   </p>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
                       product.po_status === "preorder"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-emerald-100 text-emerald-800"
+                        ? "border-amber-300 bg-amber-100 text-amber-800"
+                        : "border-emerald-300 bg-emerald-100 text-emerald-800"
                     }`}
                   >
                     {product.po_status === "preorder"
