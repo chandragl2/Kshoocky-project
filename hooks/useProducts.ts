@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Product } from "@/components/ProductCard";
+import { resolveStorageImageUrl } from "@/lib/storage-image";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type { ProductStatus } from "@/lib/supabase/database";
 
@@ -56,10 +57,9 @@ export function useProducts(status?: ProductStatus) {
               .order("sort_order", { ascending: true }),
             supabase
               .from("product_variants")
-              .select("product_id, price, dp_price")
+              .select("product_id, price, dp_price, image_url")
               .in("product_id", productIds)
-              .eq("status", "active")
-              .not("dp_price", "is", null),
+              .eq("status", "active"),
           ]);
 
           const imagesByProduct = new Map<
@@ -82,6 +82,7 @@ export function useProducts(status?: ProductStatus) {
           }
 
           const minDpByProduct = new Map<string, number>();
+          const variantImageByProduct = new Map<string, string>();
           if (!variantsResult.error) {
             for (const variant of variantsResult.data ?? []) {
               if (
@@ -94,6 +95,15 @@ export function useProducts(status?: ProductStatus) {
                   minDpByProduct.set(variant.product_id, variant.dp_price);
                 }
               }
+              if (
+                variant.image_url &&
+                !variantImageByProduct.has(variant.product_id)
+              ) {
+                variantImageByProduct.set(
+                  variant.product_id,
+                  variant.image_url,
+                );
+              }
             }
           }
 
@@ -105,11 +115,19 @@ export function useProducts(status?: ProductStatus) {
               product.po_status === "preorder"
                 ? (minDpByProduct.get(product.id) ?? null)
                 : null;
+            const resolvedImageUrl =
+              resolveStorageImageUrl(
+                primaryImage?.image_url,
+                "product-images",
+              ) ??
+              resolveStorageImageUrl(product.image_url, "product-images") ??
+              resolveStorageImageUrl(
+                variantImageByProduct.get(product.id),
+                "product-images",
+              );
             return {
               ...product,
-              image_url: primaryImage
-                ? primaryImage.image_url
-                : product.image_url,
+              image_url: resolvedImageUrl,
               min_dp_price: minDpPrice,
             };
           });

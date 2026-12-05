@@ -3,10 +3,13 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import {
+  CalendarClock,
   ChevronDown,
   ChevronUp,
   Search,
   SlidersHorizontal,
+  Sparkles,
+  Wallet,
 } from "lucide-react";
 import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
@@ -14,6 +17,17 @@ import ProductCard from "@/components/ProductCard";
 import { usePreorderData } from "@/hooks/usePreorderData";
 
 const emptyEventsError = "Data preorder gagal dimuat. Silakan coba lagi.";
+
+function formatCloseDate(value: string | null | undefined) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(parsed);
+}
 
 function FilterSection({
   title,
@@ -106,33 +120,62 @@ export default function PreorderCatalog() {
       <Navbar />
       <main className="bg-[#fffdfb] text-[#332d2a]">
         <section className="mx-auto max-w-[1320px] px-5 pt-5 lg:px-8 lg:pt-7">
-          <div className="relative flex min-h-[215px] items-end overflow-hidden bg-[#0F3854] px-6 py-7 sm:min-h-[285px] sm:px-10 lg:px-14">
-            {selectedEvent?.cover_image_url && (
-              <Image
-                src={selectedEvent.cover_image_url}
-                alt={selectedEvent.title}
-                fill
-                unoptimized
-                priority
-                className="object-cover"
-              />
+          <div className="relative flex min-h-[250px] items-end overflow-hidden rounded-2xl bg-[#0F3854] px-6 py-8 shadow-[0_12px_32px_rgba(15,56,84,0.14)] sm:min-h-[320px] sm:px-10 sm:py-10 lg:px-14">
+            {selectedEvent?.cover_image_url ? (
+              <>
+                <Image
+                  src={selectedEvent.cover_image_url}
+                  alt={selectedEvent.title}
+                  fill
+                  unoptimized
+                  priority
+                  className="object-cover object-center"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#0F3854]/92 via-[#0F3854]/65 to-[#0F3854]/10" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0F3854]/70 via-transparent to-transparent" />
+              </>
+            ) : (
+              <>
+                <div className="absolute inset-0 bg-gradient-to-br from-[#0F3854] via-[#134466] to-[#1b5a85]" />
+                <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full border-[26px] border-[#f1b15d]/80 opacity-85" />
+                <div className="absolute right-[22%] top-10 h-28 w-28 rounded-full bg-[#8bc5d4]/80 opacity-85" />
+              </>
             )}
-            <div className="absolute inset-0 bg-[#0F3854]/55" />
-            <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full border-[26px] border-[#f1b15d]/90 opacity-90" />
-            <div className="absolute right-[22%] top-10 h-28 w-28 rounded-full bg-[#8bc5d4] opacity-90" />
-            <div className="relative max-w-xl text-white">
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.28em] text-white/80">
-                Kshoocky official shop
-              </p>
-              <h1 className="text-4xl font-extrabold leading-none sm:text-6xl">
+            <div className="relative z-10 max-w-2xl text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/50 bg-[#0F3854]/75 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.22em] text-[#E5B869] backdrop-blur-sm">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                KSHOOCKY OFFICIAL SHOP
+              </span>
+              <h1 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight drop-shadow-sm sm:text-5xl">
                 {selectedEvent?.title ?? "Pre Order"}
               </h1>
               {(selectedEvent?.description || !events.length) && (
-                <p className="mt-4 max-w-xl text-sm leading-6 text-white/85">
+                <p className="mt-3 max-w-xl text-sm leading-6 text-white/90 sm:text-base">
                   {selectedEvent?.description ??
                     "Amankan album dan merchandise favoritmu sebelum kehabisan."}
                 </p>
               )}
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full border border-amber-300/60 bg-amber-500 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-slate-950 shadow-sm">
+                  Pre-Order
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
+                  <Wallet className="h-3.5 w-3.5 text-[#E5B869]" aria-hidden="true" />
+                  Mendukung DP &amp; Pelunasan
+                </span>
+                {(() => {
+                  const closeDate = formatCloseDate(selectedEvent?.ends_at);
+                  return (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
+                      <CalendarClock
+                        className="h-3.5 w-3.5 text-[#E5B869]"
+                        aria-hidden="true"
+                      />
+                      Tutup PO: {closeDate ?? "Terbuka"}
+                    </span>
+                  );
+                })()}
+              </div>
             </div>
           </div>
         </section>
