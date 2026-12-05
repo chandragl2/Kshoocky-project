@@ -16,6 +16,8 @@ import {
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export const dynamic = "force-dynamic";
+
 function classifyInquiryFailure(error: unknown): {
   reasonCode: DokuPaymentStatusDiagnosticReasonCode;
   httpStatus?: number;
@@ -135,7 +137,7 @@ export async function GET(
     const { data: order, error: ownerError } = await serviceSupabase
       .from("orders")
       .select(
-        "id, total_price, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
+        "id, shipping_fee, total_price, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
       )
       .eq("id", orderId)
       .eq("user_id", user.id)
@@ -291,7 +293,7 @@ export async function GET(
               const { data: refreshedOrder } = await serviceSupabase
                 .from("orders")
                 .select(
-                  "id, total_price, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
+                  "id, shipping_fee, total_price, payment_scheme, dp_amount, paid_amount, settlement_opened_at",
                 )
                 .eq("id", orderId)
                 .maybeSingle();
@@ -381,6 +383,7 @@ export async function GET(
       }
     }
 
+    const shippingFee = Number(orderRecord.shipping_fee ?? 0);
     const totalPrice = Number(orderRecord.total_price ?? 0);
     const paidAmount =
       payment.order_payment_status === "paid"
@@ -402,20 +405,29 @@ export async function GET(
           : "final"
         : "full";
 
-    return NextResponse.json({
-      orderPaymentStatus: payment.order_payment_status,
-      orderStatus: payment.order_status,
-      paymentStatus: payment.payment_status,
-      paymentSessionState: payment.payment_session_state,
-      paymentExpiresAt: payment.payment_expires_at,
-      paymentUrl,
-      paymentScheme,
-      paymentStage,
-      dpAmount,
-      paidAmount,
-      remainingAmount,
-      settlementOpenedAt: orderRecord.settlement_opened_at ?? null,
-    });
+    return NextResponse.json(
+      {
+        orderPaymentStatus: payment.order_payment_status,
+        orderStatus: payment.order_status,
+        paymentStatus: payment.payment_status,
+        paymentSessionState: payment.payment_session_state,
+        paymentExpiresAt: payment.payment_expires_at,
+        paymentUrl,
+        paymentScheme,
+        paymentStage,
+        shippingFee,
+        totalPrice,
+        dpAmount,
+        paidAmount,
+        remainingAmount,
+        settlementOpenedAt: orderRecord.settlement_opened_at ?? null,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      },
+    );
   } catch {
     return statusLoadFailureResponse(
       correlationId,

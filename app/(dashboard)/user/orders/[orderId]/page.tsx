@@ -220,6 +220,7 @@ export default function OrderResultPage() {
               const statusResponse = await fetch(
                 `/api/payments/doku/status/${encodeURIComponent(orderData.id)}`,
                 {
+                  cache: "no-store",
                   headers: {
                     Authorization: `Bearer ${session.access_token}`,
                   },
@@ -316,6 +317,7 @@ export default function OrderResultPage() {
         const response = await fetch(
           `/api/payments/doku/status/${encodeURIComponent(order.id)}`,
           {
+            cache: "no-store",
             headers: {
               Authorization: `Bearer ${session.access_token}`,
             },
@@ -352,17 +354,19 @@ export default function OrderResultPage() {
 
   const isDpOrder =
     (paymentDetails?.paymentScheme ?? order?.payment_scheme) === "dp";
+  const displayedShippingFee =
+    paymentDetails?.shippingFee ?? Number(order?.shipping_fee ?? 0);
+  const displayedTotalPrice =
+    paymentDetails?.totalPrice ?? Number(order?.total_price ?? 0);
   const paidAmount =
     paymentDetails?.paidAmount ?? Number(order?.paid_amount ?? 0);
   const remainingAmount =
     paymentDetails?.remainingAmount ??
     (displayedPaymentStatus === "paid"
       ? 0
-      : Math.max(0, Number(order?.total_price ?? 0) - paidAmount));
+      : Math.max(0, displayedTotalPrice - paidAmount));
   const settlementOpenedAt =
-    paymentDetails?.settlementOpenedAt !== undefined
-      ? paymentDetails.settlementOpenedAt
-      : (order?.settlement_opened_at ?? null);
+    paymentDetails?.settlementOpenedAt ?? order?.settlement_opened_at ?? null;
 
   const addressData = order
     ? parseShippingAddress(order.shipping_address)
@@ -603,7 +607,7 @@ export default function OrderResultPage() {
                     displayedPaymentStatus === "pending" &&
                     !settlementOpenedAt
                       ? "Menunggu input admin"
-                      : formatCurrency(order.shipping_fee)}
+                      : formatCurrency(displayedShippingFee)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3 text-slate-600">
@@ -616,7 +620,7 @@ export default function OrderResultPage() {
               <div className="flex items-center justify-between gap-3 pt-4">
                 <span className="font-extrabold text-[#0F3854]">Total</span>
                 <span className="text-lg font-extrabold text-[#0F3854]">
-                  {formatCurrency(order.total_price)}
+                  {formatCurrency(displayedTotalPrice)}
                 </span>
               </div>
               {isDpOrder && (

@@ -6,6 +6,8 @@ export type PaymentDetails = {
   paymentUrl: string | null;
   paymentScheme?: "full" | "dp";
   paymentStage?: "full" | "dp" | "final";
+  shippingFee?: number;
+  totalPrice?: number;
   dpAmount?: number | null;
   paidAmount?: number;
   remainingAmount?: number;
@@ -26,6 +28,8 @@ export function parseDokuPaymentDetails(value: unknown): PaymentDetails | null {
     paymentUrl,
     paymentScheme,
     paymentStage,
+    shippingFee,
+    totalPrice,
     dpAmount,
     paidAmount,
     remainingAmount,
@@ -61,6 +65,12 @@ export function parseDokuPaymentDetails(value: unknown): PaymentDetails | null {
     paymentStage === "final"
   ) {
     parsed.paymentStage = paymentStage;
+  }
+  if (typeof shippingFee === "number") {
+    parsed.shippingFee = shippingFee;
+  }
+  if (typeof totalPrice === "number") {
+    parsed.totalPrice = totalPrice;
   }
   if (typeof dpAmount === "number" || dpAmount === null) {
     parsed.dpAmount = typeof dpAmount === "number" ? dpAmount : null;
