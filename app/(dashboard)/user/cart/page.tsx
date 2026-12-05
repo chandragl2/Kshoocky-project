@@ -26,11 +26,11 @@ type CartLine = Pick<
 > & {
   products: Pick<
     ProductRow,
-    "id" | "title" | "slug" | "price" | "image_url" | "stock" | "status"
+    "id" | "title" | "slug" | "price" | "image_url" | "stock" | "status" | "po_status"
   > | null;
   product_variants: Pick<
     VariantRow,
-    "id" | "sku" | "label" | "price" | "image_url" | "stock" | "status"
+    "id" | "sku" | "label" | "price" | "dp_price" | "image_url" | "stock" | "status"
   > | null;
 };
 
@@ -81,7 +81,7 @@ export default function UserCartPage() {
       const { data, error: itemsError } = await supabase
         .from("cart_items")
         .select(
-          "id, cart_id, product_id, variant_id, quantity, products(id, title, slug, price, image_url, stock, status), product_variants(id, sku, label, price, image_url, stock, status)",
+          "id, cart_id, product_id, variant_id, quantity, products(id, title, slug, price, image_url, stock, status, po_status), product_variants(id, sku, label, price, dp_price, image_url, stock, status)",
         )
         .eq("cart_id", cart.id)
         .order("created_at", { ascending: true });
@@ -285,14 +285,39 @@ export default function UserCartPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h2 className="break-words text-sm font-extrabold text-[#0F3854] sm:text-base">
-                            {product?.title ?? "Produk tidak tersedia"}
-                          </h2>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="break-words text-sm font-extrabold text-[#0F3854] sm:text-base">
+                              {product?.title ?? "Produk tidak tersedia"}
+                            </h2>
+                            {product && (
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                                  product.po_status === "preorder"
+                                    ? "border-amber-300 bg-amber-100 text-amber-800"
+                                    : "border-emerald-300 bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {product.po_status === "preorder"
+                                  ? "Pre-Order"
+                                  : "Ready Stock"}
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-1 text-sm font-bold text-[#b86645]">
                             {variant
                               ? formatCurrency(currentPrice)
                               : "Harga tidak tersedia"}
                           </p>
+                          {product?.po_status === "preorder" &&
+                            variant &&
+                            variant.dp_price !== null &&
+                            variant.dp_price > 0 &&
+                            variant.dp_price < variant.price && (
+                              <p className="mt-1 text-xs font-bold text-amber-800">
+                                Bisa DP {formatCurrency(variant.dp_price)} saat
+                                checkout
+                              </p>
+                            )}
                           {variant && variant.label !== "Default" && (
                             <p className="mt-1 text-xs font-semibold text-slate-500">
                               Varian: {variant.label} · SKU {variant.sku}

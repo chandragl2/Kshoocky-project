@@ -14,7 +14,9 @@ import {
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { formatCurrency } from "@/lib/format-currency";
 
-export type Product = Database["public"]["Tables"]["products"]["Row"];
+export type Product = Database["public"]["Tables"]["products"]["Row"] & {
+  min_dp_price?: number | null;
+};
 
 export default function ProductCard({
   product,
@@ -30,6 +32,19 @@ export default function ProductCard({
   const [isAdding, setIsAdding] = useState(false);
   const [feedback, setFeedback] = useState("");
   const isAvailable = product.status === "active" && product.stock > 0;
+  const effectivePreorder = isPreorder || product.po_status === "preorder";
+  const badgeClass = !isAvailable
+    ? "bg-slate-700 text-white"
+    : effectivePreorder
+      ? "bg-amber-500 text-slate-950"
+      : "bg-emerald-600 text-white";
+  const badgeLabel = !isAvailable
+    ? product.status === "active"
+      ? "Habis"
+      : "Tidak tersedia"
+    : effectivePreorder
+      ? "Pre Order"
+      : "Ready Stock";
 
   async function handleAddToCart() {
     if (!isAvailable || isAdding) return;
@@ -81,14 +96,10 @@ export default function ProductCard({
   return (
     <article className="group flex h-full min-w-0 flex-col">
       <div className="relative aspect-[0.88] overflow-hidden rounded-[3px] bg-[#f1f1ef]">
-        <span className="absolute left-3 top-3 z-10 bg-[#292421] px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-white">
-          {isPreorder
-            ? "Pre Order"
-            : isAvailable
-              ? "Tersedia"
-              : product.status === "active"
-                ? "Habis"
-                : "Tidak tersedia"}
+        <span
+          className={`absolute left-3 top-3 z-10 rounded px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide shadow-sm ${badgeClass}`}
+        >
+          {badgeLabel}
         </span>
         <button
           type="button"
@@ -141,6 +152,14 @@ export default function ProductCard({
         <p className="mt-1 text-sm font-semibold text-[#b86645]">
           {formatCurrency(product.price)}
         </p>
+        {effectivePreorder &&
+          product.min_dp_price !== null &&
+          product.min_dp_price !== undefined &&
+          product.min_dp_price > 0 && (
+            <p className="mt-1 inline-block rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+              Bisa DP {formatCurrency(product.min_dp_price)}
+            </p>
+          )}
         <p className="mt-1 text-xs text-[#8c817a]">
           {product.category || "KSHOOCKY Select"}
         </p>

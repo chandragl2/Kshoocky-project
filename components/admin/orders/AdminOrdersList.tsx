@@ -23,6 +23,8 @@ type Order = Pick<
   | "total_price"
   | "payment_status"
   | "order_status"
+  | "payment_scheme"
+  | "settlement_opened_at"
   | "user_id"
   | "shipping_address"
 > & {
@@ -30,19 +32,41 @@ type Order = Pick<
     Database["public"]["Tables"]["profiles"]["Row"],
     "full_name" | "phone_number"
   > | null;
+  order_items?: {
+    products: Pick<
+      Database["public"]["Tables"]["products"]["Row"],
+      "po_status"
+    > | null;
+  }[];
 };
 type CustomerProfile = NonNullable<Order["profile"]>;
 type ShippingAddress = { recipient_name?: string; phone_number?: string };
 
-type PaymentFilter = "all" | "pending" | "paid" | "failed" | "refunded";
+type PaymentFilter =
+  | "all"
+  | "pending"
+  | "partially_paid"
+  | "paid"
+  | "failed"
+  | "refunded"
+  | "expired";
 type OrderFilter = "all" | OrderStatus;
+type OrderTypeFilter = "all" | "preorder" | "ready";
 
 const paymentFilters: { value: PaymentFilter; label: string }[] = [
   { value: "all", label: "Semua pembayaran" },
   { value: "pending", label: "Menunggu Pembayaran" },
+  { value: "partially_paid", label: "DP Lunas (Menunggu Pelunasan)" },
   { value: "paid", label: "Dibayar" },
   { value: "failed", label: "Gagal" },
   { value: "refunded", label: "Refund" },
+  { value: "expired", label: "Kedaluwarsa" },
+];
+
+const orderTypeFilters: { value: OrderTypeFilter; label: string }[] = [
+  { value: "all", label: "Semua tipe" },
+  { value: "preorder", label: "Pre-Order" },
+  { value: "ready", label: "Ready Stock" },
 ];
 
 const orderFilters: { value: OrderFilter; label: string }[] = [
@@ -52,10 +76,35 @@ const orderFilters: { value: OrderFilter; label: string }[] = [
 
 const paymentLabels: Record<string, string> = {
   pending: "Menunggu Pembayaran",
+  partially_paid: "DP Lunas (Menunggu Pelunasan)",
   paid: "Dibayar",
   failed: "Gagal",
   refunded: "Refund",
+  expired: "Kedaluwarsa",
 };
+
+function isPreorderOrder(order: Order) {
+  return (
+    order.payment_scheme === "dp" ||
+    (order.order_items ?? []).some(
+      (item) => item.products?.po_status === "preorder",
+    )
+  );
+}
+
+function getOrderTypeBadge(order: Order) {
+  if (isPreorderOrder(order)) {
+    return {
+      label:
+        order.payment_scheme === "dp" ? "Pre-Order (DP)" : "Pre-Order (Full)",
+      className: "border-amber-300 bg-amber-100 text-amber-800",
+    };
+  }
+  return {
+    label: "Ready Stock",
+    className: "border-emerald-300 bg-emerald-100 text-emerald-800",
+  };
+}
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
@@ -95,6 +144,8 @@ function badgeClass(status: string) {
 export default function AdminOrdersList() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [search, setSearch] = useState("");
+  const [orderTypeFilter, setOrderTypeFilter] =
+    useState<OrderTypeFilter>("all");
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("all");
   const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
   const [isLoading, setIsLoading] = useState(true);
@@ -108,7 +159,7 @@ export default function AdminOrdersList() {
       const { data, error } = await supabase
         .from("orders")
         .select(
-          "id, user_id, order_number, created_at, subtotal, shipping_fee, discount, total_price, payment_status, order_status, shipping_address",
+          "id, user_id, order_number, created_at, subtotal, shipping_fee, discount, total_price, payment_status, order_status, payment_scheme, settlement_opened_at, shipping_address, order_items(products(po_status))",
         )
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -163,13 +214,18 @@ export default function AdminOrdersList() {
         )
           .toLocaleLowerCase("id-ID")
           .includes(normalizedSearch);
+      const isPo = isPreorderOrder(order);
+      const matchesType =
+        orderTypeFilter === "all" ||
+        (orderTypeFilter === "preorder" ? isPo : !isPo);
       return (
         matchesSearch &&
+        matchesType &&
         (paymentFilter === "all" || order.payment_status === paymentFilter) &&
         (orderFilter === "all" || order.order_status === orderFilter)
       );
     });
-  }, [orderFilter, orders, paymentFilter, search]);
+  }, [orderFilter, orderTypeFilter, orders, paymentFilter, search]);
 
   function customerName(order: Order) {
     return (
@@ -205,7 +261,7 @@ export default function AdminOrdersList() {
       </header>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_220px_220px]">
+        <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_170px_210px_200px]">
           <label className="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm text-slate-500 focus-within:border-[#0F3854]">
             <Search className="h-4 w-4 shrink-0" />
             <input
@@ -215,6 +271,23 @@ export default function AdminOrdersList() {
               className="w-full bg-transparent text-slate-700 outline-none placeholder:text-slate-400"
             />
           </label>
+          <label className="sr-only" htmlFor="order-type-filter">
+            Filter tipe pesanan
+          </label>
+          <select
+            id="order-type-filter"
+            value={orderTypeFilter}
+            onChange={(event) =>
+              setOrderTypeFilter(event.target.value as OrderTypeFilter)
+            }
+            className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none focus:border-[#0F3854]"
+          >
+            {orderTypeFilters.map((filter) => (
+              <option key={filter.value} value={filter.value}>
+                {filter.label}
+              </option>
+            ))}
+          </select>
           <label className="sr-only" htmlFor="payment-filter">
             Filter payment status
           </label>
@@ -298,6 +371,16 @@ export default function AdminOrdersList() {
                     {formatDate(order.created_at)}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {(() => {
+                      const typeBadge = getOrderTypeBadge(order);
+                      return (
+                        <span
+                          className={`rounded-full border px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide ${typeBadge.className}`}
+                        >
+                          {typeBadge.label}
+                        </span>
+                      );
+                    })()}
                     <span
                       className={`rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass(order.payment_status)}`}
                     >
@@ -330,6 +413,7 @@ export default function AdminOrdersList() {
                 <thead>
                   <tr className="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
                     <th className="px-3 py-3 font-bold">Order Number</th>
+                    <th className="px-3 py-3 font-bold">Tipe</th>
                     <th className="px-3 py-3 font-bold">Customer</th>
                     <th className="px-3 py-3 font-bold">Tanggal</th>
                     <th className="px-3 py-3 font-bold">Total</th>
@@ -339,49 +423,59 @@ export default function AdminOrdersList() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleOrders.map((order) => (
-                    <tr
-                      key={order.id}
-                      className="border-b border-slate-100 last:border-0"
-                    >
-                      <td className="px-3 py-4 font-extrabold text-[#0F3854]">
-                        {order.order_number}
-                      </td>
-                      <td className="px-3 py-4 font-semibold text-slate-700">
-                        {customerName(order)}
-                      </td>
-                      <td className="px-3 py-4 text-slate-600">
-                        {formatDate(order.created_at)}
-                      </td>
-                      <td className="px-3 py-4 font-bold text-[#0F3854]">
-                        {formatCurrency(order.total_price)}
-                      </td>
-                      <td className="px-3 py-4">
-                        <span
-                          className={`rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass(order.payment_status)}`}
-                        >
-                          {paymentLabels[order.payment_status] ??
-                            order.payment_status}
-                        </span>
-                      </td>
-                      <td className="px-3 py-4">
-                        <span
-                          className={`rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass(order.order_status)}`}
-                        >
-                          {ORDER_STATUS_LABELS[order.order_status] ??
-                            order.order_status}
-                        </span>
-                      </td>
-                      <td className="px-3 py-4">
-                        <Link
-                          href={`/admin/orders/${encodeURIComponent(order.id)}`}
-                          className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-[#0F3854] hover:border-[#0F3854]"
-                        >
-                          Lihat Detail
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
+                  {visibleOrders.map((order) => {
+                    const typeBadge = getOrderTypeBadge(order);
+                    return (
+                      <tr
+                        key={order.id}
+                        className="border-b border-slate-100 last:border-0"
+                      >
+                        <td className="px-3 py-4 font-extrabold text-[#0F3854]">
+                          {order.order_number}
+                        </td>
+                        <td className="px-3 py-4">
+                          <span
+                            className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide ${typeBadge.className}`}
+                          >
+                            {typeBadge.label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-4 font-semibold text-slate-700">
+                          {customerName(order)}
+                        </td>
+                        <td className="px-3 py-4 text-slate-600">
+                          {formatDate(order.created_at)}
+                        </td>
+                        <td className="px-3 py-4 font-bold text-[#0F3854]">
+                          {formatCurrency(order.total_price)}
+                        </td>
+                        <td className="px-3 py-4">
+                          <span
+                            className={`rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass(order.payment_status)}`}
+                          >
+                            {paymentLabels[order.payment_status] ??
+                              order.payment_status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-4">
+                          <span
+                            className={`rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass(order.order_status)}`}
+                          >
+                            {ORDER_STATUS_LABELS[order.order_status] ??
+                              order.order_status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-4">
+                          <Link
+                            href={`/admin/orders/${encodeURIComponent(order.id)}`}
+                            className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-[#0F3854] hover:border-[#0F3854]"
+                          >
+                            Lihat Detail
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

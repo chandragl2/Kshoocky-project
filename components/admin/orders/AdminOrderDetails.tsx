@@ -49,7 +49,12 @@ type OrderItem = Pick<
   | "variant_sku_snapshot"
   | "variant_label_snapshot"
   | "variant_options_snapshot"
->;
+> & {
+  products?: Pick<
+    Database["public"]["Tables"]["products"]["Row"],
+    "po_status"
+  > | null;
+};
 type ShippingAddress = {
   label?: string;
   recipient_name?: string;
@@ -159,7 +164,9 @@ export default function AdminOrderDetails() {
       const [itemsResult, profileResult, shipmentResult] = await Promise.all([
         supabase
           .from("order_items")
-          .select("id, product_title, quantity, unit_price, subtotal, variant_sku_snapshot, variant_label_snapshot, variant_options_snapshot")
+          .select(
+            "id, product_title, quantity, unit_price, subtotal, variant_sku_snapshot, variant_label_snapshot, variant_options_snapshot, products(po_status)",
+          )
           .eq("order_id", orderData.id)
           .order("created_at", { ascending: true }),
         supabase
@@ -467,6 +474,29 @@ export default function AdminOrderDetails() {
                   {formatDate(order.created_at)}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
+                  {(() => {
+                    const isPreorderOrder =
+                      order.payment_scheme === "dp" ||
+                      items.some(
+                        (item) => item.products?.po_status === "preorder",
+                      );
+                    const typeLabel = isPreorderOrder
+                      ? order.payment_scheme === "dp"
+                        ? "Pre-Order (DP)"
+                        : "Pre-Order (Full)"
+                      : "Ready Stock";
+                    return (
+                      <span
+                        className={`rounded-full border px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide ${
+                          isPreorderOrder
+                            ? "border-amber-300 bg-amber-100 text-amber-800"
+                            : "border-emerald-300 bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {typeLabel}
+                      </span>
+                    );
+                  })()}
                   <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
                     Pembayaran:{" "}
                     {paymentLabels[order.payment_status] ??
@@ -679,7 +709,22 @@ export default function AdminOrderDetails() {
                             className="border-b border-slate-100 last:border-0"
                           >
                             <td className="py-4 pr-3 font-semibold text-slate-800">
-                              {item.product_title}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span>{item.product_title}</span>
+                                {item.products?.po_status && (
+                                  <span
+                                    className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                                      item.products.po_status === "preorder"
+                                        ? "border-amber-300 bg-amber-100 text-amber-800"
+                                        : "border-emerald-300 bg-emerald-100 text-emerald-800"
+                                    }`}
+                                  >
+                                    {item.products.po_status === "preorder"
+                                      ? "Pre-Order"
+                                      : "Ready Stock"}
+                                  </span>
+                                )}
+                              </div>
                               {item.variant_label_snapshot && item.variant_label_snapshot !== "Default" && (
                                 <p className="mt-1 text-xs font-semibold text-slate-600">
                                   {item.variant_label_snapshot}

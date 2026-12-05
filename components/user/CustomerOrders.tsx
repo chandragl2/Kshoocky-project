@@ -23,7 +23,14 @@ type Order = Pick<
   | "payment_scheme"
   | "settlement_opened_at"
   | "total_price"
->;
+> & {
+  order_items?: {
+    products: Pick<
+      Database["public"]["Tables"]["products"]["Row"],
+      "po_status"
+    > | null;
+  }[];
+};
 type OrderFilter = "all" | OrderStatus;
 
 const filters: { id: OrderFilter; label: string }[] = [
@@ -100,7 +107,7 @@ export default function CustomerOrders() {
       const { data, error } = await supabase
         .from("orders")
         .select(
-          "id, order_number, created_at, payment_status, order_status, payment_scheme, settlement_opened_at, total_price",
+          "id, order_number, created_at, payment_status, order_status, payment_scheme, settlement_opened_at, total_price, order_items(products(po_status))",
         )
         .eq("user_id", user.id)
         .order("created_at", { ascending: false });
@@ -211,6 +218,24 @@ export default function CustomerOrders() {
                         {formatDate(order.created_at)}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
+                        {(() => {
+                          const isPreorderOrder =
+                            order.payment_scheme === "dp" ||
+                            (order.order_items ?? []).some(
+                              (item) => item.products?.po_status === "preorder",
+                            );
+                          return (
+                            <span
+                              className={`rounded-full border px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide ${
+                                isPreorderOrder
+                                  ? "border-amber-300 bg-amber-100 text-amber-800"
+                                  : "border-emerald-300 bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              {isPreorderOrder ? "Pre-Order" : "Ready Stock"}
+                            </span>
+                          );
+                        })()}
                         <span
                           className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(order.payment_status)}`}
                         >

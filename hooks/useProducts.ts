@@ -44,45 +44,75 @@ export function useProducts(status?: ProductStatus) {
           throw error;
         }
         const loadedProducts = data ?? [];
-        let mappedProducts = loadedProducts;
+        let mappedProducts: Product[] = loadedProducts;
 
         if (loadedProducts.length > 0) {
-          const { data: imageRows, error: imageError } = await supabase
-            .from("product_images")
-            .select("product_id, image_url, is_primary, sort_order")
-            .in(
-              "product_id",
-              loadedProducts.map((product) => product.id),
-            )
-            .order("sort_order", { ascending: true });
+          const productIds = loadedProducts.map((product) => product.id);
+          const [imagesResult, variantsResult] = await Promise.all([
+            supabase
+              .from("product_images")
+              .select("product_id, image_url, is_primary, sort_order")
+              .in("product_id", productIds)
+              .order("sort_order", { ascending: true }),
+            supabase
+              .from("product_variants")
+              .select("product_id, price, dp_price")
+              .in("product_id", productIds)
+              .eq("status", "active")
+              .not("dp_price", "is", null),
+          ]);
 
-          if (imageError) {
+          const imagesByProduct = new Map<
+            string,
+            NonNullable<typeof imagesResult.data>
+          >();
+          if (imagesResult.error) {
             if (process.env.NODE_ENV === "development") {
               console.error("[Catalog] Product gallery query failed", {
-                code: imageError.code,
-                message: imageError.message,
+                code: imagesResult.error.code,
+                message: imagesResult.error.message,
               });
             }
           } else {
-            const imagesByProduct = new Map<
-              string,
-              NonNullable<typeof imageRows>
-            >();
-            for (const image of imageRows ?? []) {
+            for (const image of imagesResult.data ?? []) {
               const images = imagesByProduct.get(image.product_id) ?? [];
               images.push(image);
               imagesByProduct.set(image.product_id, images);
             }
-
-            mappedProducts = loadedProducts.map((product) => {
-              const images = imagesByProduct.get(product.id) ?? [];
-              const primaryImage =
-                images.find((image) => image.is_primary) ?? images[0];
-              return primaryImage
-                ? { ...product, image_url: primaryImage.image_url }
-                : product;
-            });
           }
+
+          const minDpByProduct = new Map<string, number>();
+          if (!variantsResult.error) {
+            for (const variant of variantsResult.data ?? []) {
+              if (
+                variant.dp_price !== null &&
+                variant.dp_price > 0 &&
+                variant.dp_price < variant.price
+              ) {
+                const current = minDpByProduct.get(variant.product_id);
+                if (current === undefined || variant.dp_price < current) {
+                  minDpByProduct.set(variant.product_id, variant.dp_price);
+                }
+              }
+            }
+          }
+
+          mappedProducts = loadedProducts.map((product) => {
+            const images = imagesByProduct.get(product.id) ?? [];
+            const primaryImage =
+              images.find((image) => image.is_primary) ?? images[0];
+            const minDpPrice =
+              product.po_status === "preorder"
+                ? (minDpByProduct.get(product.id) ?? null)
+                : null;
+            return {
+              ...product,
+              image_url: primaryImage
+                ? primaryImage.image_url
+                : product.image_url,
+              min_dp_price: minDpPrice,
+            };
+          });
         }
 
         if (isMounted) setProducts(mappedProducts);

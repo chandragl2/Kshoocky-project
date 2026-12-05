@@ -17,6 +17,9 @@ function CatalogLanding() {
   );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Semua kategori");
+  const [poTypeFilter, setPoTypeFilter] = useState<"all" | "preorder" | "ready">(
+    "all",
+  );
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const filteredProducts = useMemo(() => {
@@ -25,14 +28,28 @@ function CatalogLanding() {
 
     return products.filter((product) => {
       const price = product.price;
+      const isPoProduct =
+        product.po_status === "preorder" || preorderProductIds.has(product.id);
+      const matchesPoType =
+        poTypeFilter === "all" ||
+        (poTypeFilter === "preorder" ? isPoProduct : !isPoProduct);
       return (
+        matchesPoType &&
         (category === "Semua kategori" || product.category === category) &&
         product.title.toLowerCase().includes(query.toLowerCase()) &&
         price >= minimum &&
         price <= maximum
       );
     });
-  }, [category, maxPrice, minPrice, products, query]);
+  }, [
+    category,
+    maxPrice,
+    minPrice,
+    poTypeFilter,
+    preorderProductIds,
+    products,
+    query,
+  ]);
   const categories = Array.from(
     new Set(products.map((product) => product.category).filter(Boolean)),
   );
@@ -40,6 +57,7 @@ function CatalogLanding() {
   function resetFilters() {
     setQuery("");
     setCategory("Semua kategori");
+    setPoTypeFilter("all");
     setMinPrice("");
     setMaxPrice("");
   }
@@ -92,6 +110,44 @@ function CatalogLanding() {
                     {item}
                   </button>
                 ))}
+              </section>
+
+              <section className="rounded-2xl border border-[#e8e5e1] bg-white p-4 shadow-[0_6px_20px_rgba(15,56,84,0.04)]">
+                <h2 className="text-sm font-extrabold text-[#172036]">
+                  Tipe Produk
+                </h2>
+                <div className="mt-3 space-y-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={poTypeFilter === "all"}
+                    onClick={() => setPoTypeFilter("all")}
+                    className={`w-full rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${poTypeFilter === "all" ? "bg-[#0F3854] text-white" : "text-[#526174] hover:bg-slate-100"}`}
+                  >
+                    Semua
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={poTypeFilter === "preorder"}
+                    onClick={() => setPoTypeFilter("preorder")}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${poTypeFilter === "preorder" ? "bg-amber-500 text-slate-950" : "text-[#526174] hover:bg-amber-50"}`}
+                  >
+                    <span>Pre-Order</span>
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${poTypeFilter === "preorder" ? "bg-slate-950" : "bg-amber-500"}`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={poTypeFilter === "ready"}
+                    onClick={() => setPoTypeFilter("ready")}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold transition-colors ${poTypeFilter === "ready" ? "bg-emerald-600 text-white" : "text-[#526174] hover:bg-emerald-50"}`}
+                  >
+                    <span>Ready Stock</span>
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${poTypeFilter === "ready" ? "bg-white" : "bg-emerald-600"}`}
+                    />
+                  </button>
+                </div>
               </section>
 
               <section className="rounded-2xl border border-[#e8e5e1] bg-white p-4 shadow-[0_6px_20px_rgba(15,56,84,0.04)]">
@@ -155,7 +211,10 @@ function CatalogLanding() {
                       key={product.id}
                       product={product}
                       detailHref={`/catalog/${encodeURIComponent(product.slug)}`}
-                      isPreorder={preorderProductIds.has(product.id)}
+                      isPreorder={
+                        product.po_status === "preorder" ||
+                        preorderProductIds.has(product.id)
+                      }
                     />
                   ))}
                 </div>
