@@ -2583,4 +2583,74 @@ test("doku_payment_request_and_view_support_dp_and_final_invoice_stages", () => 
   assert.match(statusRoute, /order_payment_status === "partially_paid"/);
   assert.match(statusRoute, /remainingAmount/);
   assert.match(statusRoute, /settlementOpenedAt/);
+
+  const greatestFixMigration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261207000000_fix_doku_dp_greatest_syntax.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    greatestFixMigration,
+    /pg_catalog\.(greatest|least|coalesce)\s*\(/i,
+  );
+  assert.equal(
+    greatestFixMigration.match(
+      /paid_amount\s*=\s*GREATEST\(target_order\.paid_amount,\s*v_payment\.amount\)/g,
+    )?.length,
+    2,
+  );
+
+  const settlementShippingMigration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261208000000_admin_settlement_shipping_fee.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    settlementShippingMigration,
+    /pg_catalog\.(greatest|least|coalesce)\s*\(/i,
+  );
+  assert.match(
+    settlementShippingMigration,
+    /p_shipping_fee\s+numeric\s+DEFAULT\s+0/i,
+  );
+  assert.match(
+    settlementShippingMigration,
+    /payment\.payment_stage\s*=\s*'final'/i,
+  );
+  assert.match(
+    settlementShippingMigration,
+    /SET\s+shipping_fee\s*=\s*v_shipping_fee,\s*total_price\s*=\s*v_new_total/i,
+  );
+
+  const fullShippingMigration = readFileSync(
+    new URL(
+      "../supabase/migrations/20261209000000_full_payment_manual_shipping_fee.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    fullShippingMigration,
+    /pg_catalog\.(greatest|least|coalesce)\s*\(/i,
+  );
+  assert.match(
+    fullShippingMigration,
+    /v_order\.payment_scheme\s*=\s*'full'[\s\S]*?v_active_stage\s*:=\s*'full'/i,
+  );
+  assert.match(
+    fullShippingMigration,
+    /Admin belum menginput ongkos kirim lokal untuk pesanan ini/i,
+  );
+  assert.match(
+    fullShippingMigration,
+    /target_order\.payment_scheme\s*=\s*'full'\s+AND\s+target_order\.settlement_opened_at\s+IS\s+NOT\s+NULL/i,
+  );
+  assert.match(
+    createRoute,
+    /Admin belum menginput ongkos kirim lokal untuk pesanan ini/,
+  );
 });

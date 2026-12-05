@@ -7,9 +7,12 @@ import {
   Check,
   Circle,
   CircleDot,
+  Copy,
+  ExternalLink,
   Loader2,
   MessageCircle,
   PackageOpen,
+  Truck,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/format-currency";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -20,6 +23,7 @@ import {
   orderTimelineProgress,
 } from "@/lib/order-status";
 import {
+  buildCourierTrackingUrl,
   shipmentStatusLabel,
 } from "@/lib/shipment-status";
 import { getDokuPaymentUrlFromResponse } from "@/lib/doku/payment-url";
@@ -127,8 +131,45 @@ export default function OrderResultPage() {
   const [paymentError, setPaymentError] = useState("");
   const [isStartingPayment, setIsStartingPayment] = useState(false);
   const startingPaymentRef = useRef(false);
+  const [copiedTracking, setCopiedTracking] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleCopyTracking(trackingNumber: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(trackingNumber);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = trackingNumber;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopiedTracking(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedTracking(false);
+      }, 2000);
+    } catch {
+      setCopiedTracking(false);
+    }
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -179,6 +220,7 @@ export default function OrderResultPage() {
               const statusResponse = await fetch(
                 `/api/payments/doku/status/${encodeURIComponent(orderData.id)}`,
                 {
+                  cache: "no-store",
                   headers: {
                     Authorization: `Bearer ${session.access_token}`,
                   },
@@ -275,6 +317,7 @@ export default function OrderResultPage() {
         const response = await fetch(
           `/api/payments/doku/status/${encodeURIComponent(order.id)}`,
           {
+            cache: "no-store",
             headers: {
               Authorization: `Bearer ${session.access_token}`,
             },
@@ -311,17 +354,19 @@ export default function OrderResultPage() {
 
   const isDpOrder =
     (paymentDetails?.paymentScheme ?? order?.payment_scheme) === "dp";
+  const displayedShippingFee =
+    paymentDetails?.shippingFee ?? Number(order?.shipping_fee ?? 0);
+  const displayedTotalPrice =
+    paymentDetails?.totalPrice ?? Number(order?.total_price ?? 0);
   const paidAmount =
     paymentDetails?.paidAmount ?? Number(order?.paid_amount ?? 0);
   const remainingAmount =
     paymentDetails?.remainingAmount ??
     (displayedPaymentStatus === "paid"
       ? 0
-      : Math.max(0, Number(order?.total_price ?? 0) - paidAmount));
+      : Math.max(0, displayedTotalPrice - paidAmount));
   const settlementOpenedAt =
-    paymentDetails?.settlementOpenedAt !== undefined
-      ? paymentDetails.settlementOpenedAt
-      : (order?.settlement_opened_at ?? null);
+    paymentDetails?.settlementOpenedAt ?? order?.settlement_opened_at ?? null;
 
   const addressData = order
     ? parseShippingAddress(order.shipping_address)
@@ -556,9 +601,13 @@ export default function OrderResultPage() {
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3 text-slate-600">
-                  <dt>Shipping</dt>
+                  <dt>Ongkir</dt>
                   <dd className="font-semibold text-slate-800">
-                    {formatCurrency(order.shipping_fee)}
+                    {!isDpOrder &&
+                    displayedPaymentStatus === "pending" &&
+                    !settlementOpenedAt
+                      ? "Menunggu input admin"
+                      : formatCurrency(displayedShippingFee)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3 text-slate-600">
@@ -571,7 +620,7 @@ export default function OrderResultPage() {
               <div className="flex items-center justify-between gap-3 pt-4">
                 <span className="font-extrabold text-[#0F3854]">Total</span>
                 <span className="text-lg font-extrabold text-[#0F3854]">
-                  {formatCurrency(order.total_price)}
+                  {formatCurrency(displayedTotalPrice)}
                 </span>
               </div>
               {isDpOrder && (
@@ -601,47 +650,58 @@ export default function OrderResultPage() {
               )}
               {displayedPaymentStatus === "pending" && (
                 <>
-                  {paymentDetails?.paymentExpiresAt && (
-                    <p className="mt-4 text-xs text-slate-500">
-                      Batas pembayaran:{" "}
-                      {formatDate(paymentDetails.paymentExpiresAt)}
+                  {!isDpOrder && !settlementOpenedAt ? (
+                    <p className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold leading-relaxed text-sky-900">
+                      Pesanan Anda sudah diterima dan sedang menunggu admin
+                      menghitung ongkos kirim lokal. Tombol pembayaran akan
+                      muncul setelah ongkos kirim ditambahkan.
                     </p>
-                  )}
-                  {paymentError && (
-                    <p
-                      role="alert"
-                      className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
-                    >
-                      {paymentError}
-                    </p>
-                  )}
-                  {displayedPaymentStatus === "pending" &&
-                  (!paymentDetails?.paymentExpiresAt ||
-                    Date.parse(paymentDetails.paymentExpiresAt) > Date.now()) ? (
-                    <button
-                      type="button"
-                      onClick={() => void continuePayment()}
-                      disabled={isStartingPayment}
-                      className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#174e70] disabled:cursor-not-allowed disabled:bg-slate-300"
-                    >
-                      {isStartingPayment && (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      )}
-                      {isStartingPayment
-                        ? "Memuat pembayaran..."
-                        : paymentDetails?.paymentUrl
-                          ? isDpOrder
-                            ? "Lanjutkan Pembayaran DP"
-                            : "Lanjutkan Pembayaran"
-                          : isDpOrder
-                            ? "Bayar DP Sekarang"
-                            : "Mulai Pembayaran"}
-                    </button>
                   ) : (
-                    <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                      Sesi pembayaran telah mencapai batas waktu. Status akhir
-                      sedang menunggu konfirmasi DOKU.
-                    </p>
+                    <>
+                      {paymentDetails?.paymentExpiresAt && (
+                        <p className="mt-4 text-xs text-slate-500">
+                          Batas pembayaran:{" "}
+                          {formatDate(paymentDetails.paymentExpiresAt)}
+                        </p>
+                      )}
+                      {paymentError && (
+                        <p
+                          role="alert"
+                          className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"
+                        >
+                          {paymentError}
+                        </p>
+                      )}
+                      {displayedPaymentStatus === "pending" &&
+                      (!paymentDetails?.paymentExpiresAt ||
+                        Date.parse(paymentDetails.paymentExpiresAt) >
+                          Date.now()) ? (
+                        <button
+                          type="button"
+                          onClick={() => void continuePayment()}
+                          disabled={isStartingPayment}
+                          className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#174e70] disabled:cursor-not-allowed disabled:bg-slate-300"
+                        >
+                          {isStartingPayment && (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          )}
+                          {isStartingPayment
+                            ? "Memuat pembayaran..."
+                            : paymentDetails?.paymentUrl
+                              ? isDpOrder
+                                ? "Lanjutkan Pembayaran DP"
+                                : "Lanjutkan Pembayaran"
+                              : isDpOrder
+                                ? "Bayar DP Sekarang"
+                                : "Lanjutkan Pembayaran"}
+                        </button>
+                      ) : (
+                        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                          Sesi pembayaran telah mencapai batas waktu. Status
+                          akhir sedang menunggu konfirmasi DOKU.
+                        </p>
+                      )}
+                    </>
                   )}
                 </>
               )}
@@ -760,30 +820,79 @@ export default function OrderResultPage() {
             )}
           </section>
           <section className="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-            <h2 className="text-base font-extrabold text-[#0F3854]">
-              Informasi Pengiriman
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Truck
+                  className="h-4 w-4 text-[#0F3854]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-base font-extrabold text-[#0F3854]">
+                  Informasi Pengiriman
+                </h2>
+              </div>
+              {shipment?.tracking_number && (
+                <a
+                  href={buildCourierTrackingUrl(
+                    shipment.shipping_courier,
+                    shipment.tracking_number,
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0F3854] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#174e70]"
+                >
+                  Lacak Paket
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
+            </div>
             {!shipment ? (
               <p className="mt-3 text-sm text-slate-500">
                 Nomor resi dan riwayat pengiriman belum tersedia.
               </p>
             ) : (
               <>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <dl className="mt-4 grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-4 text-sm sm:grid-cols-3">
                   <div>
-                    <dt className="text-slate-500">Kurir pengiriman</dt>
+                    <dt className="text-xs text-slate-500">Nama Kurir</dt>
                     <dd className="mt-1 font-bold text-slate-800">
                       {shipment.shipping_courier || "-"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Nomor resi</dt>
-                    <dd className="mt-1 break-all font-bold text-slate-800">
-                      {shipment.tracking_number}
+                    <dt className="text-xs text-slate-500">Nomor Resi</dt>
+                    <dd className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="break-all font-bold text-slate-800">
+                        {shipment.tracking_number}
+                      </span>
+                      {shipment.tracking_number && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyTracking(shipment.tracking_number)
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-bold transition ${
+                            copiedTracking
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-slate-200 bg-white text-[#0F3854] hover:border-[#3c8aba] hover:bg-sky-50"
+                          }`}
+                        >
+                          {copiedTracking ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              Tersalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              Salin Resi
+                            </>
+                          )}
+                        </button>
+                      )}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Status pengiriman</dt>
+                    <dt className="text-xs text-slate-500">Status Pengiriman</dt>
                     <dd className="mt-1 font-bold text-slate-800">
                       {shipmentStatusLabel(shipment.current_status)}
                     </dd>

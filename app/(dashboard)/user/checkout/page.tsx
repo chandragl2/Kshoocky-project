@@ -296,6 +296,10 @@ export default function CheckoutPage() {
         // The completed order is still idempotent on the server.
       }
       dispatchCartUpdated();
+      if (effectivePaymentScheme === "full") {
+        router.push(`/user/orders/${encodeURIComponent(orderId)}`);
+        return;
+      }
       const paymentResponse = await fetch("/api/payments/doku/create", {
         method: "POST",
         headers: {
@@ -549,9 +553,11 @@ export default function CheckoutPage() {
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3 text-slate-600">
-                <span>Shipping Fee</span>
+                <span>Ongkir Lokal</span>
                 <span className="font-bold text-slate-800">
-                  {formatCurrency(shippingFee)}
+                  {effectivePaymentScheme === "full"
+                    ? "Dihitung admin"
+                    : formatCurrency(shippingFee)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3 text-slate-600">
@@ -645,10 +651,14 @@ export default function CheckoutPage() {
             >
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSubmitting
-                ? "Membuat Pembayaran..."
+                ? effectivePaymentScheme === "full"
+                  ? "Membuat Pesanan..."
+                  : "Membuat Pembayaran..."
                 : checkoutAttempt
                   ? "Lanjutkan Checkout"
-                  : "Lanjutkan Pembayaran"}
+                  : effectivePaymentScheme === "full"
+                    ? "Buat Pesanan"
+                    : "Lanjutkan Pembayaran"}
             </button>
             {!selectedAddressId && addresses.length > 0 && (
               <p className="mt-2 text-xs font-semibold text-red-700">

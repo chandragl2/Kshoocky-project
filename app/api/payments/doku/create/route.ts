@@ -150,6 +150,12 @@ export async function POST(request: NextRequest) {
     order.payment_status === "pending" &&
     order.order_status === "pending"
   ) {
+    if (!order.settlement_opened_at) {
+      return NextResponse.json(
+        { error: "Admin belum menginput ongkos kirim lokal untuk pesanan ini." },
+        { status: 409 },
+      );
+    }
     paymentStage = "full";
     invoiceNumber = order.order_number;
     payableAmount = Number(order.total_price);
