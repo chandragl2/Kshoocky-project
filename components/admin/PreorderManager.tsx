@@ -608,7 +608,9 @@ export default function PreorderManager() {
       setNewProductId("");
       setNewProductPrice("");
       setNewProductStock("");
-      showSuccess("Produk berhasil ditambahkan ke event.");
+      showSuccess(
+        "Produk berhasil ditambahkan ke event dan otomatis ditandai sebagai Pre-Order (PO).",
+      );
     } catch (insertFailure) {
       showOperationError(
         insertFailure,

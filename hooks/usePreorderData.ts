@@ -64,11 +64,12 @@ export function usePreorderData() {
         const { data: rows, error: productsError } = await supabase
           .from("preorder_event_products")
           .select(
-            "id, event_id, product_id, preorder_price, preorder_stock, products!inner(id, title, slug, description, category, price, stock, image_url, is_catalog, status, is_featured, created_at, updated_at)",
+            "id, event_id, product_id, preorder_price, preorder_stock, products!inner(id, title, slug, description, category, price, stock, image_url, is_catalog, po_status, status, is_featured, created_at, updated_at)",
           )
           .in("event_id", activeEventIds)
           .gt("preorder_stock", 0)
-          .eq("products.status", "active");
+          .eq("products.status", "active")
+          .eq("products.po_status", "preorder");
         if (productsError) throw productsError;
 
         mappedEventProducts = ((rows ?? []) as EventProductRow[]).flatMap(
@@ -89,6 +90,76 @@ export function usePreorderData() {
                 ]
               : [],
         );
+
+        if (mappedEventProducts.length > 0) {
+          const productIds = Array.from(
+            new Set(mappedEventProducts.map(({ product }) => product.id)),
+          );
+          const [imagesResult, variantsResult] = await Promise.all([
+            supabase
+              .from("product_images")
+              .select("product_id, image_url, is_primary, sort_order")
+              .in("product_id", productIds)
+              .order("sort_order", { ascending: true }),
+            supabase
+              .from("product_variants")
+              .select("product_id, price, dp_price")
+              .in("product_id", productIds)
+              .eq("status", "active")
+              .not("dp_price", "is", null),
+          ]);
+
+          const imagesByProduct = new Map<
+            string,
+            NonNullable<typeof imagesResult.data>
+          >();
+          if (imagesResult.error) {
+            if (process.env.NODE_ENV === "development") {
+              console.error("[Preorder] Product gallery query failed", {
+                code: imagesResult.error.code,
+                message: imagesResult.error.message,
+              });
+            }
+          } else {
+            for (const image of imagesResult.data ?? []) {
+              const images = imagesByProduct.get(image.product_id) ?? [];
+              images.push(image);
+              imagesByProduct.set(image.product_id, images);
+            }
+          }
+
+          const minDpByProduct = new Map<string, number>();
+          if (!variantsResult.error) {
+            for (const variant of variantsResult.data ?? []) {
+              if (
+                variant.dp_price !== null &&
+                variant.dp_price > 0 &&
+                variant.dp_price < variant.price
+              ) {
+                const current = minDpByProduct.get(variant.product_id);
+                if (current === undefined || variant.dp_price < current) {
+                  minDpByProduct.set(variant.product_id, variant.dp_price);
+                }
+              }
+            }
+          }
+
+          mappedEventProducts = mappedEventProducts.map((item) => {
+            const images = imagesByProduct.get(item.product.id) ?? [];
+            const primaryImage =
+              images.find((image) => image.is_primary) ?? images[0];
+            return {
+              ...item,
+              product: {
+                ...item.product,
+                image_url: primaryImage
+                  ? primaryImage.image_url
+                  : item.product.image_url,
+                min_dp_price: minDpByProduct.get(item.product.id) ?? null,
+              },
+            };
+          });
+        }
       }
 
       setEvents(activeEvents ?? []);

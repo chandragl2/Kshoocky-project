@@ -77,7 +77,7 @@ const maxProductImageSize = 5 * 1024 * 1024;
 const maxProductImages = 5;
 const tabs = [
   { id: "shipments" as const, label: "Logistik & Resi", icon: Truck },
-  { id: "products" as const, label: "Katalog Pre-Order", icon: ShoppingBag },
+  { id: "products" as const, label: "Katalog Produk", icon: ShoppingBag },
   {
     id: "orders" as const,
     label: "Pembayaran & Order",
@@ -321,6 +321,7 @@ export default function AdminPage() {
   const [productPoStatus, setProductPoStatus] = useState<"ready" | "preorder">(
     "ready",
   );
+  const [productDpPrice, setProductDpPrice] = useState("");
   const [productPoFilter, setProductPoFilter] = useState<
     "all" | "preorder" | "ready"
   >("all");
@@ -662,6 +663,7 @@ export default function AdminPage() {
     setProductImageUrl("");
     setProductStatus("active");
     setProductPoStatus("ready");
+    setProductDpPrice("");
     setProductIsFeatured(false);
     setIsCatalog(true);
     setHasProductVariants(false);
@@ -682,6 +684,7 @@ export default function AdminPage() {
     setProductImageUrl(product.image_url ?? "");
     setProductStatus(product.status);
     setProductPoStatus(product.po_status === "preorder" ? "preorder" : "ready");
+    setProductDpPrice("");
     setProductIsFeatured(product.is_featured);
     setIsCatalog(product.is_catalog);
     setHasProductVariants(false);
@@ -694,20 +697,36 @@ export default function AdminPage() {
     setNotice("");
     if (!supabase || !product.is_catalog) return;
 
-    const { data, error: optionGroupsError } = await supabase
-      .from("product_option_groups")
-      .select("id")
-      .eq("product_id", product.id)
-      .limit(1);
-    if (optionGroupsError) {
+    const [optionGroupsResult, defaultVariantResult] = await Promise.all([
+      supabase
+        .from("product_option_groups")
+        .select("id")
+        .eq("product_id", product.id)
+        .limit(1),
+      supabase
+        .from("product_variants")
+        .select("id, dp_price")
+        .eq("product_id", product.id)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (optionGroupsResult.error) {
       setProductVariantConfigError(true);
       setIsLoadingProductVariantConfig(false);
       setError("Status variasi produk gagal dimuat. Coba muat ulang sebelum mengedit produk.");
       return;
     }
-    const configured = (data?.length ?? 0) > 0;
+    const configured = (optionGroupsResult.data?.length ?? 0) > 0;
     setHasProductVariants(configured);
     setHasConfiguredOptionGroups(configured);
+    if (
+      !defaultVariantResult.error &&
+      defaultVariantResult.data?.dp_price !== null &&
+      defaultVariantResult.data?.dp_price !== undefined
+    ) {
+      setProductDpPrice(String(defaultVariantResult.data.dp_price));
+    }
     setIsLoadingProductVariantConfig(false);
   }, [supabase]);
 
@@ -1060,6 +1079,20 @@ export default function AdminPage() {
     if (!productStock.trim() || !Number.isInteger(stock) || stock < 0) {
       return setError("Stok harus berupa bilangan bulat nol atau lebih.");
     }
+    let parsedDpPrice: number | null = null;
+    if (productPoStatus === "preorder" && productDpPrice.trim() !== "") {
+      const dpNumeric = Number(productDpPrice);
+      if (
+        !Number.isFinite(dpNumeric) ||
+        dpNumeric <= 0 ||
+        dpNumeric >= price
+      ) {
+        return setError(
+          "Harga DP harus lebih besar dari 0 dan lebih kecil dari Harga produk.",
+        );
+      }
+      parsedDpPrice = dpNumeric;
+    }
     if (!supabase) return setError("Supabase belum dikonfigurasi.");
     if (isSaving) return;
 
@@ -1132,6 +1165,27 @@ export default function AdminPage() {
           },
         );
         if (poStatusError) throw poStatusError;
+
+        if (!hasProductVariants) {
+          const { data: defaultVariant } = await supabase
+            .from("product_variants")
+            .select("id")
+            .eq("product_id", savedProductId)
+            .order("created_at", { ascending: true })
+            .limit(1)
+            .maybeSingle();
+          if (defaultVariant?.id) {
+            const { error: dpError } = await supabase.rpc(
+              "admin_set_variant_dp_price",
+              {
+                p_variant_id: defaultVariant.id,
+                p_dp_price:
+                  productPoStatus === "preorder" ? parsedDpPrice : null,
+              },
+            );
+            if (dpError) throw dpError;
+          }
+        }
       }
 
       if (savedProductId && selectedProductFiles.length > 0) {
@@ -1709,12 +1763,12 @@ export default function AdminPage() {
             <div className="space-y-6">
               <SectionCard
                 title={
-                  editingProductId ? "Edit Produk" : "Tambah Produk PO Baru"
+                  editingProductId ? "Edit Produk" : "Tambah Produk Baru"
                 }
                 description={
                   editingProductId
                     ? "Perbarui informasi produk tanpa mengubah slug yang sudah digunakan."
-                    : "Publikasikan item baru ke katalog pre-order pelanggan."
+                    : "Publikasikan item baru (Ready Stock atau Pre-Order) ke katalog pelanggan."
                 }
               >
                 <form
@@ -2038,29 +2092,96 @@ export default function AdminPage() {
                         </p>
                       )}
                   </section>
-                  <label className="block text-sm font-bold text-[#0F3854]">
-                    Ketersediaan Produk
-                    <select
-                      value={productPoStatus}
-                      onChange={(event) =>
-                        setProductPoStatus(
-                          event.target.value === "preorder"
-                            ? "preorder"
-                            : "ready",
-                        )
-                      }
-                      disabled={isSaving}
-                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-[#0F3854] outline-none focus:border-[#E5B869]"
-                    >
-                      <option value="ready">Ready Stock (Wajib Full Payment)</option>
-                      <option value="preorder">Pre-Order (Bisa DP / Full Payment)</option>
-                    </select>
-                    <p className="mt-1.5 text-[11px] font-normal leading-relaxed text-slate-500">
-                      {productPoStatus === "preorder"
-                        ? "Customer dapat memilih DP (bila harga DP diisi di varian) atau Full Payment. Ongkir lokal diinput admin saat membuka tagihan."
-                        : "Wajib Full Payment (opsi DP otomatis disembunyikan). Ongkir lokal diinput admin sebelum customer membayar."}
-                    </p>
-                  </label>
+                  <fieldset className="space-y-2.5 md:col-span-2 lg:col-span-4">
+                    <legend className="text-sm font-bold text-[#0F3854]">
+                      Jenis / Tipe Produk
+                    </legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label
+                        className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                          productPoStatus === "ready"
+                            ? "border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500"
+                            : "border-slate-200 bg-white hover:border-slate-300"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="product-po-status"
+                          value="ready"
+                          checked={productPoStatus === "ready"}
+                          onChange={() => setProductPoStatus("ready")}
+                          disabled={isSaving}
+                          className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
+                        />
+                        <span>
+                          <span className="inline-flex items-center gap-2 text-sm font-extrabold text-[#0F3854]">
+                            Ready Stock
+                            <span className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-800">
+                              Full Payment
+                            </span>
+                          </span>
+                          <span className="mt-1 block text-xs leading-relaxed text-slate-600">
+                            Barang tersedia di Indonesia, skema Full Payment
+                            (ongkir lokal diinput admin sebelum pembayaran).
+                          </span>
+                        </span>
+                      </label>
+                      <label
+                        className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                          productPoStatus === "preorder"
+                            ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500"
+                            : "border-slate-200 bg-white hover:border-slate-300"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="product-po-status"
+                          value="preorder"
+                          checked={productPoStatus === "preorder"}
+                          onChange={() => setProductPoStatus("preorder")}
+                          disabled={isSaving}
+                          className="mt-1 h-4 w-4 shrink-0 accent-amber-600"
+                        />
+                        <span>
+                          <span className="inline-flex items-center gap-2 text-sm font-extrabold text-[#0F3854]">
+                            Pre-Order (PO)
+                            <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-800">
+                              Bisa DP
+                            </span>
+                          </span>
+                          <span className="mt-1 block text-xs leading-relaxed text-slate-600">
+                            Barang dipesan dari luar negeri, mendukung opsi
+                            cicilan Down Payment (DP) + Pelunasan.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+                  {productPoStatus === "preorder" && !hasProductVariants && (
+                    <label className="block text-sm font-bold text-[#0F3854] md:col-span-2">
+                      Harga DP (IDR){" "}
+                      <span className="text-xs font-normal text-slate-500">
+                        (opsional)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={productDpPrice}
+                        onChange={(event) =>
+                          setProductDpPrice(event.target.value)
+                        }
+                        placeholder="Contoh: 150000 (kosongkan jika Full Payment saja)"
+                        disabled={isSaving}
+                        className="mt-1.5 w-full rounded-lg border border-amber-300 bg-amber-50/40 px-3 py-2.5 text-sm font-semibold text-[#0F3854] outline-none focus:border-amber-500"
+                      />
+                      <p className="mt-1 text-[11px] font-normal text-slate-500">
+                        Nominal DP awal untuk varian default. Harus lebih kecil
+                        dari Harga produk. Untuk produk multi-varian, atur harga
+                        DP masing-masing di menu Varian Produk.
+                      </p>
+                    </label>
+                  )}
                   <label className="flex items-center gap-2 self-end pb-2 text-sm font-bold text-[#0F3854]">
                     <input
                       type="checkbox"

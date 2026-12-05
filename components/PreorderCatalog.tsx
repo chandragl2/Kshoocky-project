@@ -80,7 +80,9 @@ export default function PreorderCatalog() {
 
   const selectedEvent = events.find((event) => event.id === selectedEventId);
   const currentEventProducts = eventProducts.filter(
-    (item) => item.event_id === selectedEvent?.id,
+    (item) =>
+      item.event_id === selectedEvent?.id &&
+      item.product.po_status === "preorder",
   );
   const filteredProducts = useMemo(
     () =>
@@ -249,6 +251,7 @@ export default function PreorderCatalog() {
                     key={eventProduct.id}
                     product={eventProduct.product}
                     detailHref={`/catalog/${encodeURIComponent(eventProduct.product.slug)}`}
+                    isPreorder
                   />
                 ))}
               </div>
