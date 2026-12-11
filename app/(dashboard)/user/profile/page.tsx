@@ -5,6 +5,10 @@ import Image from "next/image";
 import { Loader2, Save, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  PROFILE_UPDATED_EVENT,
+  syncUserProfileFromMetadata,
+} from "@/lib/sync-user-profile";
 import type { Database } from "@/lib/supabase/database";
 
 type Profile = Database["public"]["Tables"]["profiles"]["Row"];
@@ -54,9 +58,28 @@ export default function UserProfilePage() {
         .maybeSingle();
       if (profileError) throw profileError;
 
-      setProfile(data);
-      setFullName(data?.full_name ?? "");
-      setPhoneNumber(data?.phone_number ?? "");
+      const synced = await syncUserProfileFromMetadata(supabase, user, data);
+      if (synced.didSync) {
+        const { data: refreshedProfile } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", user.id)
+          .maybeSingle();
+        setProfile(refreshedProfile ?? data);
+        setFullName(refreshedProfile?.full_name ?? synced.fullName);
+        setPhoneNumber(refreshedProfile?.phone_number ?? synced.phoneNumber);
+        if (typeof window !== "undefined" && synced.fullName) {
+          window.dispatchEvent(
+            new CustomEvent(PROFILE_UPDATED_EVENT, {
+              detail: { fullName: synced.fullName },
+            }),
+          );
+        }
+      } else {
+        setProfile(data);
+        setFullName(synced.fullName);
+        setPhoneNumber(synced.phoneNumber);
+      }
     } catch {
       setError(genericError);
     } finally {
@@ -114,6 +137,13 @@ export default function UserProfilePage() {
       }
 
       setNotice("Profil berhasil diperbarui.");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent(PROFILE_UPDATED_EVENT, {
+            detail: { fullName: normalizedName },
+          }),
+        );
+      }
       await loadProfile();
     } catch {
       setError(genericError);

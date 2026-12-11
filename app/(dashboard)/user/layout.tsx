@@ -22,6 +22,10 @@ import {
 } from "lucide-react";
 
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  PROFILE_UPDATED_EVENT,
+  syncUserProfileFromMetadata,
+} from "@/lib/sync-user-profile";
 
 import { useCartQuantity } from "@/hooks/useCartQuantity";
 
@@ -210,18 +214,32 @@ export default function UserDashboardLayout({
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("full_name")
+        .select("full_name, phone_number")
         .eq("id", data.session.user.id)
         .maybeSingle();
 
+      const synced = await syncUserProfileFromMetadata(
+        supabase,
+        data.session.user,
+        profile,
+      );
+
       if (!isMounted) return;
 
-      if (profile?.full_name?.trim()) {
-        setProfileName(profile.full_name.trim());
+      if (synced.fullName) {
+        setProfileName(synced.fullName);
       }
 
       setIsSessionReady(true);
     });
+
+    const handleProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ fullName?: string }>).detail;
+      if (detail?.fullName?.trim()) {
+        setProfileName(detail.fullName.trim());
+      }
+    };
+    window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
 
     const {
       data: { subscription },
@@ -238,6 +256,7 @@ export default function UserDashboardLayout({
 
     return () => {
       isMounted = false;
+      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
       subscription.unsubscribe();
     };
   }, [router]);

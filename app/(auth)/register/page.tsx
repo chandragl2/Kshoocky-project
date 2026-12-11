@@ -109,9 +109,18 @@ export default function RegisterPage() {
 
     try {
       const supabase = createClient();
+      const normalizedFullName = fullName.trim();
+      const normalizedWhatsapp = whatsapp.trim();
       const signUpResult = supabase.auth.signUp({
         email: normalizedEmail,
         password,
+        options: {
+          data: {
+            full_name: normalizedFullName,
+            phone: normalizedWhatsapp,
+            phone_number: normalizedWhatsapp,
+          },
+        },
       });
       const timeout = new Promise<never>((_, reject) => {
         window.setTimeout(() => reject(new Error("SIGN_UP_TIMEOUT")), 10000);

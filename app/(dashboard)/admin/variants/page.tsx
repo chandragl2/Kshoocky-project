@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Check, Loader2, PackagePlus, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, ImagePlus, Loader2, PackagePlus, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { formatCurrency } from "@/lib/format-currency";
+import { resolveStorageImageUrl } from "@/lib/storage-image";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/database";
 
@@ -40,6 +42,26 @@ const emptyVariantForm = {
   imageUrl: "",
 };
 
+const variantImageBucket = "product-images";
+const allowedVariantImageTypes: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+const maxVariantImageSize = 5 * 1024 * 1024;
+
+function sanitizeVariantImageFilename(filename: string) {
+  const withoutExtension = filename.replace(/\.[^.]+$/, "");
+  const cleaned = withoutExtension
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 48);
+  return cleaned || "variant";
+}
+
 function prettyError(message: string) {
   if (message.includes("admin_variant_combination_duplicate")) {
     return "Kombinasi opsi tersebut sudah dimiliki varian lain.";
@@ -68,6 +90,8 @@ export default function AdminVariantsPage() {
   const [variants, setVariants] = useState<Variant[]>([]);
   const [mappings, setMappings] = useState<Mapping[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
+  const [isUploadingVariantImage, setIsUploadingVariantImage] = useState(false);
+  const variantImageInputRef = useRef<HTMLInputElement | null>(null);
   const [isLoadingConfig, setIsLoadingConfig] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
@@ -364,6 +388,9 @@ export default function AdminVariantsPage() {
     setEditingVariantId("");
     setVariantForm(emptyVariantForm);
     setVariantOptions({});
+    if (variantImageInputRef.current) {
+      variantImageInputRef.current.value = "";
+    }
     setError("");
     setNotice("");
   }
@@ -379,6 +406,9 @@ export default function AdminVariantsPage() {
       status: variant.status,
       imageUrl: variant.image_url ?? "",
     });
+    if (variantImageInputRef.current) {
+      variantImageInputRef.current.value = "";
+    }
     const selected: Record<string, string> = {};
     for (const mapping of mappings.filter((row) => row.variant_id === variant.id)) {
       selected[mapping.option_group_id] = mapping.option_value_id;
@@ -386,6 +416,62 @@ export default function AdminVariantsPage() {
     setVariantOptions(selected);
     setError("");
     setNotice("");
+  }
+
+  async function handleVariantImageUpload(
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || isUploadingVariantImage) return;
+
+    const ext = allowedVariantImageTypes[file.type];
+    if (!ext) {
+      setError("Format foto varian harus JPG, PNG, atau WEBP.");
+      return;
+    }
+    if (file.size > maxVariantImageSize) {
+      setError("Ukuran foto varian maksimal 5 MB.");
+      return;
+    }
+
+    setIsUploadingVariantImage(true);
+    setError("");
+    setNotice("");
+    try {
+      const client = createClient();
+      const safeName = sanitizeVariantImageFilename(file.name);
+      const storagePath = `variants/${Date.now()}-${safeName}.${ext}`;
+      const { error: uploadError } = await client.storage
+        .from(variantImageBucket)
+        .upload(storagePath, file, {
+          contentType: file.type,
+          upsert: false,
+        });
+      if (uploadError) throw uploadError;
+
+      const { data } = client.storage
+        .from(variantImageBucket)
+        .getPublicUrl(storagePath);
+
+      setVariantForm((current) => ({
+        ...current,
+        imageUrl: data.publicUrl,
+      }));
+      setNotice("Foto varian berhasil diunggah. Klik Simpan untuk menerapkan ke varian.");
+    } catch {
+      setError("Gagal mengunggah foto varian. Pastikan koneksi stabil dan Anda login sebagai admin.");
+    } finally {
+      setIsUploadingVariantImage(false);
+    }
+  }
+
+  function handleRemoveVariantImage() {
+    setVariantForm((current) => ({ ...current, imageUrl: "" }));
+    if (variantImageInputRef.current) {
+      variantImageInputRef.current.value = "";
+    }
+    setError("");
   }
 
   async function saveVariant(event: React.FormEvent<HTMLFormElement>) {
@@ -923,10 +1009,79 @@ export default function AdminVariantsPage() {
                       <option value="out_of_stock">Habis</option>
                     </select>
                   </label>
-                  <label className="block text-sm font-semibold">
-                    URL gambar varian (opsional)
-                    <input type="url" value={variantForm.imageUrl} onChange={(event) => setVariantForm((current) => ({ ...current, imageUrl: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="https://..." />
-                  </label>
+                  <div className="sm:col-span-2">
+                    <span className="block text-sm font-semibold text-slate-700">
+                      Foto varian (opsional)
+                    </span>
+                    <div className="mt-1.5 rounded-lg border border-dashed border-slate-300 bg-white p-3">
+                      <input
+                        ref={variantImageInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(event) => void handleVariantImageUpload(event)}
+                        disabled={isSaving || isUploadingVariantImage}
+                        className="sr-only"
+                        id="variant-image-upload"
+                      />
+                      <div className="flex flex-wrap items-center gap-4">
+                        {variantForm.imageUrl ? (
+                          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                            <Image
+                              src={resolveStorageImageUrl(
+                                variantForm.imageUrl,
+                                variantImageBucket,
+                              )}
+                              alt={variantForm.label || "Preview foto varian"}
+                              fill
+                              unoptimized
+                              sizes="80px"
+                              className="object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400">
+                            <ImagePlus className="h-6 w-6" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <p className="text-xs text-slate-500">
+                            Unggah foto langsung (JPG, PNG, atau WEBP, maks. 5 MB). Foto varian akan tampil saat pelanggan memilih varian ini di katalog.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label
+                              htmlFor="variant-image-upload"
+                              className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#0F3854]/20 bg-[#f3f8fb] px-3 py-1.5 text-xs font-bold text-[#0F3854] hover:bg-[#e5f1f8] ${
+                                isSaving || isUploadingVariantImage
+                                  ? "pointer-events-none opacity-60"
+                                  : ""
+                              }`}
+                            >
+                              {isUploadingVariantImage ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <ImagePlus className="h-3.5 w-3.5" />
+                              )}
+                              {isUploadingVariantImage
+                                ? "Mengunggah..."
+                                : variantForm.imageUrl
+                                  ? "Ganti Foto"
+                                  : "Upload Foto Varian"}
+                            </label>
+                            {variantForm.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={handleRemoveVariantImage}
+                                disabled={isSaving || isUploadingVariantImage}
+                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Hapus Foto
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {groups.map((group) => (
@@ -945,7 +1100,7 @@ export default function AdminVariantsPage() {
                     </select>
                   </label>
                 ))}
-                <button type="submit" disabled={isSaving || isLoadingConfig} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                <button type="submit" disabled={isSaving || isLoadingConfig || isUploadingVariantImage} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#0F3854] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
                   {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                   {editingVariantId ? "Simpan Perubahan" : "Simpan Varian"}
                 </button>
@@ -984,12 +1139,31 @@ export default function AdminVariantsPage() {
                             className="border-b border-slate-100 last:border-0"
                           >
                             <td className="px-3 py-3 font-semibold text-[#0F3854]">
-                              <span>{optionLabel}</span>
-                              {isLegacyDisabled && (
-                                <span className="mt-1 block text-[11px] font-medium text-amber-700">
-                                  Nonaktif karena atribut sudah digunakan.
-                                </span>
-                              )}
+                              <div className="flex items-center gap-2.5">
+                                {variant.image_url && (
+                                  <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50">
+                                    <Image
+                                      src={resolveStorageImageUrl(
+                                        variant.image_url,
+                                        variantImageBucket,
+                                      )}
+                                      alt={optionLabel}
+                                      fill
+                                      unoptimized
+                                      sizes="36px"
+                                      className="object-cover"
+                                    />
+                                  </div>
+                                )}
+                                <div>
+                                  <span>{optionLabel}</span>
+                                  {isLegacyDisabled && (
+                                    <span className="mt-1 block text-[11px] font-medium text-amber-700">
+                                      Nonaktif karena atribut sudah digunakan.
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </td>
                             <td className="px-3 py-3 font-mono text-xs text-slate-600">
                               {variant.sku}
